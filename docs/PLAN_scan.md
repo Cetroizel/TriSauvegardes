@@ -54,3 +54,34 @@ Comprendre ce que contient le disque de 1 To (plusieurs sauvegardes d'ordinateur
 
 ## Hors périmètre de ce cycle
 Base de données, empreintes de contenu, recouvrements partiels entre sauvegardes, déplacement/copie. Prochains cycles selon ce que montrera le premier rapport.
+
+---
+
+# Cycle 2 — après le premier scan réel de D: (14 novembre 2026)
+
+## Constats du premier rapport
+7,1 M fichiers / 812 Go, dont ≈ 5,7 M fichiers et ≈ 200 Go de régénérable (node_modules, .angular, copie de Windows…). Défauts : `.ts` (TypeScript) classé en vidéo ; racine vue comme « copie de disque système » à cause de `$RECYCLE.BIN` + `System Volume Information` ; doublons pollués par le bruit de développement ; arbre de 130 000 lignes en profondeur 15 ; pas de comparaison entre les copies successives d'un même PC.
+
+## Changements
+1. **Catégorie « Code / développement »** (js, ts, map, json, java, class, jar, war, py, svn-base, pack…). Un `.ts` de plus de 5 Mo reste une vidéo (MPEG-TS de caméscope).
+2. **Copie de disque système** : au moins 2 marqueurs **dont un fort** (Windows, Program Files, Program Files (x86), Users, Documents and Settings).
+3. **Régénérable ou inutile** : chaque dossier reçoit après le scan une étiquette, de la racine vers les feuilles.
+   - *Sûr* : node_modules ; caches .angular/.next/.nuxt/.parcel-cache ; target/build/dist/out/bin/obj **seulement à côté d'un fichier de projet** (pom.xml, package.json, build.gradle, *.csproj, .project…) ; __pycache__ et caches Python, venv **seulement s'il contient pyvenv.cfg** ; .gradle, .m2, .sonarlint, .npm, .yarn, .pnpm-store, .nuget ; SDK Android (`AppData\Local\Android\Sdk`, `.android\avd`) ; caches d'applications **sous un AppData** (Cache, Code Cache, GPUCache, Service Worker, INetCache, `Local\Temp`…) ; .thumbnails ; corbeilles et dossiers système de disque ; Windows, Program Files, Program Files (x86) **dans une copie de disque système**. Fichiers : pagefile.sys, hiberfil.sys, swapfile.sys, vidages .dmp.
+   - *À confirmer* : .svn ; réglages d'IDE (.idea, .vscode, .vs, .metadata, .settings) ; le reste des AppData ; ProgramData d'une copie système.
+   - Un enfant d'un dossier *sûr* est *sûr* ; un enfant d'un dossier *à confirmer* peut devenir *sûr*.
+   - Nouvelle section du rapport (volume, fichiers, dossiers, principaux chemins par catégorie), colonne dans le CSV, volume utile dans le résumé, étiquette dans l'arbre.
+4. **Le régénérable est exclu** de l'estimation de redondance, des arborescences identiques et des recouvrements.
+5. **Arbre plafonné** à 2 000 lignes, avec un avis de troncature.
+6. **Recouvrement entre sauvegardes** :
+   - *Unités* : on part de la racine ; un dossier est un *conteneur* s'il est la racine, s'il a un nom évocateur (sauvegarde, backup…) ou s'il a au moins 2 sous-dossiers nommés par une date (2020-10-20…). Les enfants non conteneurs d'un conteneur sont des *unités* (≥ 1 Go utile, hors régénérable).
+   - Pour chaque unité : volume utile distinct (couples nom+taille distincts), part présente dans **une autre** unité, et l'unité qui la recouvre le plus. Puis la liste des couples « A est contenu à x % dans B » (≥ 10 %).
+   - Toujours sans lire le contenu : « présent » veut dire même nom et même taille.
+7. **Mémoire** : une entrée compacte par fichier (empreinte nom+taille, taille, dossier : ≈ 20 octets), traitée après le scan ; le dictionnaire global de la v1 disparaît.
+
+## Relecture hostile du plan
+- *Faux « sûr »* : un dossier « Target », « build » ou « Cache » d'utilisateur → exigence de contexte (fichier de projet à côté, AppData au-dessus). ProgramData peut contenir des licences → *à confirmer*. `Windows.old` contient l'ancien profil utilisateur → **jamais** régénérable. `.git` = historique → jamais régénérable.
+- *Double comptage* : chaque fichier compte pour l'étiquette de son dossier ; les totaux par catégorie additionnent les volumes propres des dossiers.
+- *Unités imbriquées* : une unité n'est jamais découpée ; un fichier compte pour une seule unité.
+- *Dates de 1985* (npm) : expliquées dans le LISEZMOI ; elles disparaissent du volume utile puisqu'elles sont dans node_modules.
+- *Disque sans dossier « Sauvegardes »* : la racine reste un conteneur, ses enfants sont les unités.
+- *Grand nombre d'unités* : couples limités aux 100 plus forts.

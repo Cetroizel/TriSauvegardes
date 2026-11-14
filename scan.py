@@ -17,6 +17,7 @@ Bibliothèque standard uniquement, Python 3.10 ou plus récent.
 from __future__ import annotations
 
 import argparse
+import array
 import csv
 import datetime as _dt
 import hashlib
@@ -29,7 +30,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 
-VERSION = "1.0"
+VERSION = "2.0"
 
 # --------------------------------------------------------------------------------------
 # Paramètres
@@ -45,6 +46,13 @@ ERREURS_DETAILLEES_MAX = 200
 EXTENSIONS_MAX = 25
 INTERVALLE_PROGRESSION = 2.0              # secondes
 ANNEE_MIN_PLAUSIBLE = 1980
+LIGNES_ARBRE_MAX = 2000
+SEUIL_UNITE = 1024 ** 3                   # 1 Go utile
+SEUIL_COUPLE = 0.10                       # 10 %
+COUPLES_MAX = 100
+UNITES_MAX_PAR_FICHIER = 50               # au-delà, un fichier ne compte pas dans les couples
+CHEMINS_PAR_CATEGORIE = 5
+TAILLE_MIN_TS_VIDEO = 5 * 1024 * 1024     # un .ts de plus de 5 Mo est une vidéo MPEG-TS
 
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 # Bit « name surrogate » des points d'analyse : liens symboliques, jonctions, points de montage.
@@ -58,7 +66,7 @@ CATEGORIES = {
     },
     "Vidéos": {
         "mp4", "mov", "avi", "mkv", "wmv", "mpg", "mpeg", "m4v", "3gp", "3g2", "mts", "m2ts",
-        "ts", "vob", "flv", "webm", "divx", "asf",
+        "vob", "flv", "webm", "divx", "asf", "lrv",
     },
     "Audio": {"mp3", "wav", "wma", "flac", "aac", "m4a", "ogg", "opus", "aiff", "mid", "midi"},
     "Documents": {
@@ -70,10 +78,16 @@ CATEGORIES = {
         "tib", "tibx", "vhd", "vhdx", "wim", "gho", "ghs", "mrimg", "bkf", "iso", "img",
         "vmdk", "dmg", "nrg", "cue", "wbcat",
     },
+    "Code / développement": {
+        "js", "mjs", "cjs", "jsx", "tsx", "map", "json", "java", "class", "jar", "war", "ear",
+        "py", "pyc", "pyd", "c", "h", "cpp", "hpp", "cs", "go", "rb", "php", "css", "scss",
+        "less", "vue", "svn-base", "pack", "idx", "xml", "xsd", "yml", "yaml", "properties",
+        "sql", "sh", "gradle", "kt", "ts-map", "lock", "snap", "pom",
+    },
     "Programmes / système": {
         "exe", "dll", "sys", "msi", "cab", "ini", "dat", "log", "tmp", "lnk", "db", "cat",
-        "mui", "inf", "drv", "ocx", "cpl", "manifest", "pf", "etl", "evtx", "jar", "class",
-        "pyc", "so", "bat", "cmd", "ps1", "reg", "bin",
+        "mui", "inf", "drv", "ocx", "cpl", "manifest", "pf", "etl", "evtx", "so", "bat",
+        "cmd", "ps1", "reg", "bin", "dmp",
     },
 }
 AUTRES = "Autres"
@@ -96,12 +110,68 @@ MARQUEURS_PROFIL = {
     "appdata": "appdata", "favorites": "favoris", "favoris": "favoris",
     "contacts": "contacts", "saved games": "jeux", "ntuser.dat": "ntuser",
 }
-MARQUEURS_SYSTEME = {
+MARQUEURS_SYSTEME_FORTS = {
     "windows", "program files", "program files (x86)", "users", "documents and settings",
+}
+MARQUEURS_SYSTEME = MARQUEURS_SYSTEME_FORTS | {
     "programdata", "$recycle.bin", "recycler", "system volume information", "pagefile.sys",
     "hiberfil.sys", "boot.ini", "bootmgr",
 }
-MARQUEURS = set(MARQUEURS_PROFIL) | MARQUEURS_SYSTEME
+# Fichiers qui signalent un projet de développement (pour target, build, dist… à côté).
+FICHIERS_PROJET = {
+    "pom.xml", "package.json", "build.gradle", "build.gradle.kts", "settings.gradle",
+    "angular.json", "build.xml", ".project", ".classpath", "makefile", "cmakelists.txt",
+    "setup.py", "pyproject.toml", "cargo.toml", "go.mod", "composer.json",
+}
+EXT_PROJET = {"csproj", "sln", "vbproj", "vcxproj", "fsproj"}
+MARQUEUR_PROJET = "*projet*"
+MARQUEURS = set(MARQUEURS_PROFIL) | MARQUEURS_SYSTEME | FICHIERS_PROJET | {"pyvenv.cfg"}
+
+# --- Régénérable ou inutile -------------------------------------------------------------
+SUR, A_CONFIRMER = "sûr", "à confirmer"
+R_NODE = "Dépendances JS (node_modules)"
+R_CACHE_WEB = "Caches de build web (.angular, .next…)"
+R_SORTIES = "Sorties de compilation (target, build, dist…)"
+R_PYTHON = "Python (__pycache__, venv…)"
+R_OUTILS = "Caches d'outils de dev (.gradle, .m2, .sonarlint…)"
+R_ANDROID = "SDK Android et émulateurs"
+R_CACHE_APPLI = "Caches d'applications (AppData)"
+R_VIGNETTES = "Vignettes (.thumbnails)"
+R_CORBEILLE = "Corbeilles et dossiers système de disque"
+R_SYSTEME = "Windows et programmes d'une copie système"
+R_FICHIERS = "Fichiers système (pagefile, hiberfil, vidages .dmp)"
+R_SVN = "Métadonnées SVN (.svn)"
+R_IDE = "Réglages d'IDE (.idea, .vscode, .metadata…)"
+R_APPDATA = "Reste des AppData"
+R_PROGRAMDATA = "ProgramData d'une copie système"
+
+NOMS_REGEN_SURS = {
+    "node_modules": R_NODE, "bower_components": R_NODE,
+    ".angular": R_CACHE_WEB, ".next": R_CACHE_WEB, ".nuxt": R_CACHE_WEB,
+    ".parcel-cache": R_CACHE_WEB, ".svelte-kit": R_CACHE_WEB,
+    "__pycache__": R_PYTHON, ".pytest_cache": R_PYTHON, ".mypy_cache": R_PYTHON,
+    ".tox": R_PYTHON, ".ruff_cache": R_PYTHON,
+    ".gradle": R_OUTILS, ".m2": R_OUTILS, ".sonarlint": R_OUTILS, ".npm": R_OUTILS,
+    ".yarn": R_OUTILS, ".pnpm-store": R_OUTILS, ".nuget": R_OUTILS, "npm-cache": R_OUTILS,
+    ".thumbnails": R_VIGNETTES,
+    "$recycle.bin": R_CORBEILLE, "recycler": R_CORBEILLE,
+    "system volume information": R_CORBEILLE, "found.000": R_CORBEILLE,
+}
+NOMS_SORTIES = {"target", "build", "dist", "out", "bin", "obj"}
+NOMS_VENV = {"venv", ".venv", "env"}
+NOMS_CACHE_APPLI = {
+    "cache", "cache2", "code cache", "gpucache", "service worker", "cachestorage",
+    "inetcache", "temporary internet files", "shadercache", "d3dscache", "crashpad",
+    "crashdumps", "grshadercache", "dawncache",
+}
+NOMS_IDE = {".idea", ".vscode", ".vs", ".metadata", ".settings"}
+NOMS_SYSTEME_SURS = {"windows", "program files", "program files (x86)"}
+FICHIERS_REGEN = {"pagefile.sys", "hiberfil.sys", "swapfile.sys"}
+EXT_FICHIERS_REGEN = {"dmp"}
+# Jamais régénérables, quel que soit le contexte (l'étiquette héritée s'arrête là).
+NOMS_JAMAIS_REGEN = {".git", "windows.old"}
+
+RE_DATE_NOM = re.compile(r"(?<!\d)(19[89]\d|20[0-4]\d)[-_. ]?(0[1-9]|1[0-2])([-_. ]?([0-2]\d|3[01]))?(?!\d)")
 NOMS_OUTIL_SAUVEGARDE = {"windowsimagebackup": "Image système Windows",
                          "filehistory": "Historique des fichiers Windows"}
 DOSSIERS_SYSTEME_REFUS_ATTENDU = {"system volume information", "$recycle.bin", "recycler",
@@ -219,7 +289,8 @@ class Dossier:
     __slots__ = ("nom", "parent", "profondeur", "enfants", "noms_entrees",
                  "nb_fichiers", "volume", "sous_fichiers", "sous_volume", "sous_dossiers",
                  "date_min", "date_max", "volume_cat", "signature", "empreinte",
-                 "incomplet", "liste", "nb_liens")
+                 "incomplet", "liste", "nb_liens", "regen", "regen_niveau",
+                 "regen_fic_nb", "regen_fic_vol")
 
     def __init__(self, nom: str, parent: int | None, profondeur: int):
         self.nom = nom
@@ -240,6 +311,10 @@ class Dossier:
         self.incomplet = False
         self.liste = False
         self.nb_liens = 0
+        self.regen: str | None = None          # catégorie de régénérable, ou None
+        self.regen_niveau: str | None = None   # SUR ou A_CONFIRMER
+        self.regen_fic_nb = 0                  # fichiers régénérables isolés (pagefile…)
+        self.regen_fic_vol = 0
 
 
 @dataclass
@@ -265,6 +340,13 @@ class Resultat:
     erreurs_par_type: dict = field(default_factory=dict)
     redondant_nb: int = 0
     redondant_volume: int = 0
+    # Une entrée par fichier (hors fichiers régénérables isolés et fichiers vides) :
+    # empreinte (nom en minuscules, taille), taille, dossier. ≈ 20 octets par fichier.
+    cles: array.array = field(default_factory=lambda: array.array("q"))
+    tailles: array.array = field(default_factory=lambda: array.array("Q"))
+    dos: array.array = field(default_factory=lambda: array.array("I"))
+    unites: list = field(default_factory=list)          # [Unite]
+    couples: list = field(default_factory=list)         # [(i, j, volume commun)]
 
     def chemin(self, idx: int) -> str:
         morceaux = []
@@ -294,7 +376,6 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
     racine = normaliser_racine(racine)
     res = Resultat(racine=racine, debut=time.time())
     annee_max = _dt.date.today().year + 1
-    compteurs_noms: dict[int, int] = {}
     dossiers = res.dossiers
     dossiers.append(Dossier(os.path.basename(racine.rstrip("\\/")) or racine, None, 0))
     a_faire = [0]
@@ -334,6 +415,8 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
                     nom_min = nom.lower()
                     if nom_min in MARQUEURS:
                         d.noms_entrees.add(nom_min)
+                    elif extension(nom) in EXT_PROJET:
+                        d.noms_entrees.add(MARQUEUR_PROJET)
                     try:
                         st = entree.stat(follow_symlinks=False)
                         est_lien = entree.is_symlink()
@@ -363,7 +446,10 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
                         continue  # périphériques, tubes… (n'existent pas sur un disque Windows)
                     taille = st.st_size
                     ext = extension(nom)
-                    cat = CATEGORIE_PAR_EXT.get(ext, AUTRES)
+                    if ext == "ts":  # TypeScript, ou vidéo MPEG-TS si gros
+                        cat = "Vidéos" if taille > TAILLE_MIN_TS_VIDEO else "Code / développement"
+                    else:
+                        cat = CATEGORIE_PAR_EXT.get(ext, AUTRES)
                     ic = INDICE_CATEGORIE[cat]
                     d.nb_fichiers += 1
                     d.volume += taille
@@ -389,13 +475,13 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
                         heapq.heapreplace(res.gros_fichiers, (taille, sur(os.path.join(chemin, nom))))
                     if ext in EXT_SAUVEGARDE:
                         res.fichiers_sauvegarde.append((sur(os.path.join(chemin, nom)), taille))
-                    if taille > 0:
-                        cle = hash((nom_min, taille))
-                        deja = compteurs_noms.get(cle, 0)
-                        if deja:
-                            res.redondant_nb += 1
-                            res.redondant_volume += taille
-                        compteurs_noms[cle] = deja + 1
+                    if nom_min in FICHIERS_REGEN or ext in EXT_FICHIERS_REGEN:
+                        d.regen_fic_nb += 1
+                        d.regen_fic_vol += taille
+                    elif taille > 0:
+                        res.cles.append(hash((nom_min, taille)))
+                        res.tailles.append(taille)
+                        res.dos.append(idx)
                     sig.append((nom_min, taille))
             d.liste = True
             sig.sort()
@@ -407,6 +493,12 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
         res.interrompu = True
 
     _consolider(res)
+    etiqueter_regenerable(res)
+    try:
+        analyser_fichiers(res)
+    except KeyboardInterrupt:  # Ctrl+C pendant l'analyse : le rapport est écrit sans elle
+        res.interrompu = True
+        res.unites, res.couples = [], []
     res.fin = time.time()
     return res
 
@@ -449,6 +541,185 @@ def _consolider(res: Resultat) -> None:
                 p.date_max = d.date_max
 
 
+def est_copie_systeme(d: Dossier) -> bool:
+    """Au moins 2 marqueurs de disque système, dont un fort (Windows, Program Files, Users…)."""
+    systeme = d.noms_entrees & MARQUEURS_SYSTEME
+    return len(systeme) >= 2 and bool(systeme & MARQUEURS_SYSTEME_FORTS)
+
+
+def _regle_regen(res: Resultat, d: Dossier, sous_appdata: bool) -> tuple[str, str] | None:
+    """Étiquette propre d'un dossier (sans tenir compte de ses ancêtres), ou None."""
+    nom = d.nom.lower()
+    if d.parent is None:
+        return None
+    parent = res.dossiers[d.parent]
+    if nom in NOMS_REGEN_SURS:
+        return NOMS_REGEN_SURS[nom], SUR
+    if nom in NOMS_SORTIES and (parent.noms_entrees & (FICHIERS_PROJET | {MARQUEUR_PROJET})):
+        return R_SORTIES, SUR
+    if nom in NOMS_VENV and "pyvenv.cfg" in d.noms_entrees:
+        return R_PYTHON, SUR
+    if nom == "sdk" and parent.nom.lower() == "android" and parent.parent is not None \
+            and res.dossiers[parent.parent].nom.lower() == "local":
+        return R_ANDROID, SUR
+    if nom == "avd" and parent.nom.lower() == ".android":
+        return R_ANDROID, SUR
+    if est_copie_systeme(parent):
+        if nom in NOMS_SYSTEME_SURS:
+            return R_SYSTEME, SUR
+        if nom == "programdata":
+            return R_PROGRAMDATA, A_CONFIRMER
+    if sous_appdata and (nom in NOMS_CACHE_APPLI or (nom == "temp" and parent.nom.lower() == "local")):
+        return R_CACHE_APPLI, SUR
+    if nom == ".svn":
+        return R_SVN, A_CONFIRMER
+    if nom in NOMS_IDE:
+        return R_IDE, A_CONFIRMER
+    if nom == "appdata":
+        return R_APPDATA, A_CONFIRMER
+    return None
+
+
+def etiqueter_regenerable(res: Resultat) -> None:
+    """De la racine vers les feuilles (un parent a toujours un indice plus petit que ses enfants).
+    Sous un dossier « sûr », tout est « sûr » ; sous un dossier « à confirmer », un enfant peut
+    devenir « sûr ». .git et Windows.old ne sont jamais régénérables."""
+    appdata = [False] * len(res.dossiers)   # un ancêtre s'appelle AppData
+    for i, d in enumerate(res.dossiers):
+        if d.parent is None:
+            continue
+        parent = res.dossiers[d.parent]
+        appdata[i] = appdata[d.parent] or parent.nom.lower() == "appdata"
+        if d.nom.lower() in NOMS_JAMAIS_REGEN:
+            continue
+        if parent.regen_niveau == SUR:
+            d.regen, d.regen_niveau = parent.regen, SUR
+            continue
+        propre = _regle_regen(res, d, appdata[i])
+        if propre is not None:
+            d.regen, d.regen_niveau = propre
+        elif parent.regen_niveau == A_CONFIRMER:
+            d.regen, d.regen_niveau = parent.regen, A_CONFIRMER
+
+
+def est_utile(d: Dossier) -> bool:
+    return d.regen is None
+
+
+@dataclass
+class Unite:
+    idx: int
+    volume: int = 0          # volume distinct (couples nom+taille distincts), hors régénérable
+    fichiers: int = 0
+    ailleurs: int = 0        # part de ce volume présente dans une autre unité
+
+
+def _est_conteneur(res: Resultat, idx: int) -> bool:
+    d = res.dossiers[idx]
+    if d.parent is None:
+        return True
+    if RE_NOM_EVOCATEUR.search(d.nom):
+        return True
+    dates = sum(1 for e in d.enfants if RE_DATE_NOM.search(res.dossiers[e].nom))
+    return dates >= 2
+
+
+def trouver_unites(res: Resultat) -> list[int]:
+    """Enfants non conteneurs des conteneurs, à partir de la racine, hors régénérable."""
+    unites, a_voir = [], [0]
+    while a_voir:
+        idx = a_voir.pop()
+        for e in res.dossiers[idx].enfants:
+            enfant = res.dossiers[e]
+            if not est_utile(enfant):
+                continue
+            if _est_conteneur(res, e):
+                a_voir.append(e)
+            else:
+                unites.append(e)
+    return sorted(unites, key=lambda i: res.chemin(i).lower())
+
+
+def analyser_fichiers(res: Resultat) -> None:
+    """Redondance (même nom + même taille) et recouvrement entre unités, hors régénérable."""
+    dossiers = res.dossiers
+    utile = [est_utile(d) for d in dossiers]
+    # Unité de chaque dossier (la plus proche au-dessus), -1 si aucune.
+    unites = trouver_unites(res) if not res.interrompu else []
+    unite_de = [-1] * len(dossiers)
+    num = {u: k for k, u in enumerate(unites)}
+    for i, d in enumerate(dossiers):  # parents avant enfants
+        if i in num:
+            unite_de[i] = num[i]
+        elif d.parent is not None:
+            unite_de[i] = unite_de[d.parent]
+    res.unites = [Unite(u) for u in unites]
+
+    # 1er passage : nombre d'exemplaires utiles par clé.
+    compte: dict[int, int] = {}
+    cles, tailles, dos = res.cles, res.tailles, res.dos
+    for k in range(len(cles)):
+        if utile[dos[k]]:
+            c = cles[k]
+            compte[c] = compte.get(c, 0) + 1
+    res.redondant_nb = res.redondant_volume = 0
+    # 2e passage : redondance, et unités où apparaît chaque clé répétée.
+    # presences[c] : numéro d'unité (int, -1 = hors unité) tant qu'il n'y en a qu'une, puis un set.
+    presences: dict[int, object] = {}
+    taille_de: dict[int, int] = {}
+    unites_res = res.unites
+    for k in range(len(cles)):
+        if not utile[dos[k]]:
+            continue
+        c, t = cles[k], tailles[k]
+        u = unite_de[dos[k]]
+        if compte[c] == 1:  # clé unique : rien à dédoublonner
+            if u >= 0:
+                unites_res[u].volume += t
+                unites_res[u].fichiers += 1
+            continue
+        p = presences.get(c)
+        if p is None:
+            taille_de[c] = t
+            presences[c] = u
+            nouvelle = u >= 0
+        else:
+            res.redondant_nb += 1
+            res.redondant_volume += t
+            if u < 0:
+                nouvelle = False
+            elif isinstance(p, set):
+                nouvelle = u not in p
+                p.add(u)
+            elif p == u:
+                nouvelle = False
+            elif p < 0:
+                presences[c] = u
+                nouvelle = True
+            else:
+                presences[c] = {p, u}
+                nouvelle = True
+        if nouvelle:
+            unites_res[u].volume += t
+            unites_res[u].fichiers += 1
+    del compte
+    commun: dict[tuple, int] = {}
+    for c, p in presences.items():
+        if not isinstance(p, set):
+            continue
+        t = taille_de[c]
+        for u in p:
+            unites_res[u].ailleurs += t
+        if len(p) > UNITES_MAX_PAR_FICHIER:
+            continue  # fichier banal présent presque partout (desktop.ini…) : pas dans les couples
+        liste = sorted(p)
+        for a in range(len(liste)):
+            for b in range(a + 1, len(liste)):
+                cle = (liste[a], liste[b])
+                commun[cle] = commun.get(cle, 0) + t
+    res.couples = sorted(((a, b, v) for (a, b), v in commun.items()), key=lambda x: -x[2])
+
+
 # --------------------------------------------------------------------------------------
 # Analyse
 # --------------------------------------------------------------------------------------
@@ -469,8 +740,7 @@ def reperer_sauvegardes(res: Resultat) -> list[Candidat]:
         profil = {MARQUEURS_PROFIL[n] for n in noms if n in MARQUEURS_PROFIL}
         if len(profil) >= 2:
             genres.append("Profil utilisateur (" + ", ".join(sorted(profil)) + ")")
-        systeme = noms & MARQUEURS_SYSTEME
-        if len(systeme) >= 2:
+        if est_copie_systeme(d):
             genres.append("Copie de disque système")
         nom = d.nom.lower()
         if nom in NOMS_OUTIL_SAUVEGARDE and d.parent is not None:
@@ -498,7 +768,8 @@ def arborescences_identiques(res: Resultat) -> list[list[int]]:
         return []
     groupes: dict[bytes, list[int]] = {}
     for idx, d in enumerate(res.dossiers):
-        if d.parent is None or d.incomplet or d.sous_fichiers == 0 or d.sous_volume < SEUIL_DOUBLON:
+        if d.parent is None or d.incomplet or d.sous_fichiers == 0 or d.sous_volume < SEUIL_DOUBLON \
+                or not est_utile(d):
             continue
         groupes.setdefault(d.empreinte, []).append(idx)
     multiples = {fp: m for fp, m in groupes.items() if len(m) >= 2}
@@ -537,6 +808,48 @@ def periode(d: Dossier) -> str:
 # --------------------------------------------------------------------------------------
 
 
+@dataclass
+class PosteRegen:
+    categorie: str
+    niveau: str
+    volume: int = 0
+    fichiers: int = 0
+    dossiers: int = 0                     # dossiers « de tête » (parent d'une autre étiquette)
+    chemins: list = field(default_factory=list)   # [(volume de l'étiquette, idx)]
+
+
+def bilan_regenerable(res: Resultat) -> list[PosteRegen]:
+    """Volumes par catégorie, sans double comptage : chaque fichier compte pour son dossier."""
+    dossiers = res.dossiers
+    postes: dict[str, PosteRegen] = {}
+    vol_etiquette = [0] * len(dossiers)   # volume des descendants contigus de même étiquette
+    nb_etiquette = [0] * len(dossiers)
+    for i in range(len(dossiers) - 1, -1, -1):
+        d = dossiers[i]
+        if d.regen is None:
+            if d.regen_fic_vol or d.regen_fic_nb:
+                p = postes.setdefault(R_FICHIERS, PosteRegen(R_FICHIERS, SUR))
+                p.volume += d.regen_fic_vol
+                p.fichiers += d.regen_fic_nb
+            continue
+        vol_etiquette[i] += d.volume
+        nb_etiquette[i] += d.nb_fichiers
+        p = postes.setdefault(d.regen, PosteRegen(d.regen, d.regen_niveau))
+        p.volume += d.volume
+        p.fichiers += d.nb_fichiers
+        parent = dossiers[d.parent]
+        if parent.regen == d.regen and parent.regen_niveau == d.regen_niveau:
+            vol_etiquette[d.parent] += vol_etiquette[i]
+            nb_etiquette[d.parent] += nb_etiquette[i]
+        else:
+            p.dossiers += 1
+            p.chemins.append((vol_etiquette[i], i))
+    for p in postes.values():
+        p.chemins.sort(key=lambda x: (-x[0], x[1]))
+        p.chemins = p.chemins[:CHEMINS_PAR_CATEGORIE]
+    return sorted(postes.values(), key=lambda p: (p.niveau != SUR, -p.volume))
+
+
 def rendre_rapport(res: Resultat, profondeur: int) -> str:
     o = io.StringIO()
     w = o.write
@@ -544,7 +857,8 @@ def rendre_rapport(res: Resultat, profondeur: int) -> str:
     w(f"# Analyse de structure — {sur(res.racine)}\n\n")
     if res.interrompu:
         w("> **SCAN INTERROMPU** : ce rapport est partiel. Les chiffres ne couvrent que la partie "
-          "parcourue et la recherche d'arborescences identiques n'a pas été faite.\n\n")
+          "parcourue ; le recouvrement entre sauvegardes et la recherche d'arborescences identiques "
+          "n'ont pas été faits.\n\n")
     w(f"*scan.py v{VERSION} — {_dt.datetime.fromtimestamp(res.debut):%d/%m/%Y %H:%M}, "
       f"durée {int(res.fin - res.debut)} s. Lecture seule : aucun fichier ouvert, aucun fichier créé ni modifié sur le disque.*\n\n")
 
@@ -554,7 +868,13 @@ def rendre_rapport(res: Resultat, profondeur: int) -> str:
     w(f"- Période (date de modification) : {periode(d0) or '—'}\n")
     w(f"- Liens / jonctions non suivis : {nombre(res.nb_liens)}\n")
     w(f"- Erreurs d'accès : {nombre(sum(res.erreurs_par_type.values()))}\n")
-    w(f"- Fichiers « même nom + même taille » en plusieurs exemplaires : {nombre(res.redondant_nb)} "
+    postes = bilan_regenerable(res)
+    vol_sur = sum(p.volume for p in postes if p.niveau == SUR)
+    vol_conf = sum(p.volume for p in postes if p.niveau == A_CONFIRMER)
+    w(f"- Régénérable ou inutile (section 5) : **{taille_lisible(vol_sur)}** sûr, "
+      f"{taille_lisible(vol_conf)} à confirmer\n")
+    w(f"- Volume utile (hors régénérable) : **{taille_lisible(res.volume - vol_sur - vol_conf)}**\n")
+    w(f"- Fichiers utiles « même nom + même taille » en plusieurs exemplaires : {nombre(res.redondant_nb)} "
       f"exemplaires en trop, soit **{taille_lisible(res.redondant_volume)}** probablement redondants "
       f"(estimation sans lecture du contenu)\n\n")
 
@@ -572,10 +892,34 @@ def rendre_rapport(res: Resultat, profondeur: int) -> str:
         w(f"| {libelle} | {nombre(res.annees_nb[a])} | {taille_lisible(res.annees[a])} |\n")
 
     w(f"\n## 4. Arborescence (profondeur {profondeur}, {ENFANTS_MAX_ARBRE} plus gros dossiers par niveau)\n\n```\n")
-    _arbre(res, 0, "", profondeur, w, est_racine=True)
+    lignes = [0]
+    _arbre(res, 0, "", profondeur, w, est_racine=True, lignes=lignes)
     w("```\n")
+    if lignes[0] > LIGNES_ARBRE_MAX:
+        w(f"\n*Arbre tronqué à {nombre(LIGNES_ARBRE_MAX)} lignes : réduire la profondeur, ou voir le CSV.*\n")
 
-    w("\n## 5. Sauvegardes repérées\n\n")
+    w("\n## 5. Régénérable ou inutile\n\n")
+    if not postes:
+        w("Aucun.\n")
+    else:
+        w("*Sûr* : se reconstruit (dépendances, caches, compilations) ou n'a pas de valeur (copie de Windows, "
+          "corbeille). *À confirmer* : probablement inutile, à vérifier avant de s'en séparer. "
+          "Rien n'est supprimé par ce script.\n\n")
+        w("| Catégorie | Niveau | Volume | Fichiers | Dossiers |\n|---|---|---:|---:|---:|\n")
+        for p in postes:
+            w(f"| {p.categorie} | {p.niveau} | {taille_lisible(p.volume)} | {nombre(p.fichiers)} | "
+              f"{nombre(p.dossiers) if p.dossiers else '—'} |\n")
+        w(f"| **Total sûr** | | **{taille_lisible(vol_sur)}** | | |\n")
+        w(f"| **Total à confirmer** | | **{taille_lisible(vol_conf)}** | | |\n")
+        w("\n**Principaux dossiers par catégorie**\n")
+        for p in postes:
+            if not p.chemins:
+                continue
+            w(f"\n*{p.categorie}* ({p.niveau})\n\n")
+            for vol, i in p.chemins:
+                w(f"- {_md(_rel(res, i))} — {taille_lisible(vol)}\n")
+
+    w("\n## 6. Sauvegardes repérées\n\n")
     candidats = reperer_sauvegardes(res)
     if not candidats:
         w("Aucune.\n")
@@ -593,13 +937,20 @@ def rendre_rapport(res: Resultat, profondeur: int) -> str:
         if len(res.fichiers_sauvegarde) > 100:
             w(f"\n… et {nombre(len(res.fichiers_sauvegarde) - 100)} autres.\n")
 
-    w("\n## 6. Arborescences probablement identiques\n\n")
+    w("\n## 7. Recouvrement entre sauvegardes\n\n")
+    if res.interrompu:
+        w("Non calculé (scan interrompu).\n")
+    else:
+        _section_recouvrement(res, w)
+
+    w("\n## 8. Arborescences probablement identiques\n\n")
     if res.interrompu:
         w("Non calculé (scan interrompu).\n")
     else:
         groupes = arborescences_identiques(res)
         w("Mêmes noms et mêmes tailles à tous les niveaux. **Contenu non vérifié.** "
-          f"Seuls les dossiers complets de plus de {taille_lisible(SEUIL_DOUBLON)} sont considérés.\n\n")
+          f"Seuls les dossiers complets de plus de {taille_lisible(SEUIL_DOUBLON)}, hors régénérable, "
+          "sont considérés.\n\n")
         if not groupes:
             w("Aucune.\n")
         total = 0
@@ -617,11 +968,11 @@ def rendre_rapport(res: Resultat, profondeur: int) -> str:
         if groupes:
             w(f"Volume en trop dans les groupes affichés : **{taille_lisible(total)}**.\n")
 
-    w(f"\n## 7. Les {GROS_FICHIERS_MAX} plus gros fichiers\n\n| Fichier | Taille |\n|---|---:|\n")
+    w(f"\n## 9. Les {GROS_FICHIERS_MAX} plus gros fichiers\n\n| Fichier | Taille |\n|---|---:|\n")
     for taille, chemin in sorted(res.gros_fichiers, reverse=True):
         w(f"| {_md(_rel_chemin(res, chemin))} | {taille_lisible(taille)} |\n")
 
-    w("\n## 8. Erreurs et liens\n\n")
+    w("\n## 10. Erreurs et liens\n\n")
     if not res.erreurs_par_type and not res.nb_liens:
         w("Aucune.\n")
     for genre, n in sorted(res.erreurs_par_type.items()):
@@ -642,6 +993,53 @@ def rendre_rapport(res: Resultat, profondeur: int) -> str:
     return o.getvalue()
 
 
+def _section_recouvrement(res: Resultat, w) -> None:
+    w("Les *unités* sont les sauvegardes du disque : les sous-dossiers de la racine, d'un dossier au "
+      "nom de sauvegarde ou d'un dossier qui contient des copies datées. Volumes hors régénérable, "
+      "chaque fichier (nom + taille) compté une fois par unité. « Présent ailleurs » : même nom et "
+      "même taille dans une autre unité. **Contenu non vérifié.**\n\n")
+    montrees = [k for k, u in enumerate(res.unites) if u.volume >= SEUIL_UNITE]
+    if not montrees:
+        w(f"Aucune unité de plus de {taille_lisible(SEUIL_UNITE)}.\n")
+        return
+    meilleur: dict[int, tuple[int, int]] = {}
+    for a, b, v in res.couples:
+        for x, y in ((a, b), (b, a)):
+            if v > meilleur.get(x, (-1, 0))[1]:
+                meilleur[x] = (y, v)
+    w("| Unité | Volume utile | Fichiers distincts | Présent ailleurs | Surtout dans |\n|---|---:|---:|---:|---|\n")
+    for k in montrees:
+        u = res.unites[k]
+        part = f"{taille_lisible(u.ailleurs)} ({round(100 * u.ailleurs / u.volume)} %)"
+        if k in meilleur:
+            y, v = meilleur[k]
+            dans = f"{_md(_rel(res, res.unites[y].idx))} ({round(100 * v / u.volume)} %)"
+        else:
+            dans = "—"
+        w(f"| {_md(_rel(res, u.idx))} | {taille_lisible(u.volume)} | {nombre(u.fichiers)} | {part} | {dans} |\n")
+    petites = len(res.unites) - len(montrees)
+    if petites:
+        w(f"\n{nombre(petites)} unités de moins de {taille_lisible(SEUIL_UNITE)} non affichées.\n")
+    couples = []
+    for a, b, v in res.couples:
+        va, vb = res.unites[a].volume, res.unites[b].volume
+        if va and vb and (v / va >= SEUIL_COUPLE or v / vb >= SEUIL_COUPLE) \
+                and max(va, vb) >= SEUIL_UNITE:
+            couples.append((a, b, v))
+    w("\n**Couples de sauvegardes qui se recouvrent** (au moins "
+      f"{round(100 * SEUIL_COUPLE)} % de l'une dans l'autre)\n\n")
+    if not couples:
+        w("Aucun.\n")
+        return
+    w("| Unité A | Unité B | En commun | % de A | % de B |\n|---|---|---:|---:|---:|\n")
+    for a, b, v in couples[:COUPLES_MAX]:
+        ua, ub = res.unites[a], res.unites[b]
+        w(f"| {_md(_rel(res, ua.idx))} | {_md(_rel(res, ub.idx))} | {taille_lisible(v)} | "
+          f"{round(100 * v / ua.volume)} % | {round(100 * v / ub.volume)} % |\n")
+    if len(couples) > COUPLES_MAX:
+        w(f"\n… et {nombre(len(couples) - COUPLES_MAX)} autres couples.\n")
+
+
 def _md(texte: str) -> str:
     return sur(texte).replace("|", "\\|").replace("\n", " ").replace("\r", " ")
 
@@ -657,9 +1055,19 @@ def _rel_chemin(res: Resultat, chemin: str) -> str:
     return sur(rel)
 
 
-def _arbre(res: Resultat, idx: int, prefixe: str, profondeur: int, w, est_racine=False) -> None:
+def _arbre(res: Resultat, idx: int, prefixe: str, profondeur: int, w, est_racine=False,
+           lignes=None) -> None:
+    if lignes is None:
+        lignes = [0]
+    lignes[0] += 1
+    if lignes[0] > LIGNES_ARBRE_MAX:
+        return
     d = res.dossiers[idx]
     nom = sur(res.racine if est_racine else d.nom) + ("  [incomplet]" if d.incomplet else "")
+    if d.regen_niveau == SUR and (d.parent is None or res.dossiers[d.parent].regen_niveau != SUR):
+        nom += "  [régénérable]"
+    elif d.regen_niveau == A_CONFIRMER and (d.parent is None or res.dossiers[d.parent].regen != d.regen):
+        nom += "  [à confirmer]"
     w(f"{nom}  —  {taille_lisible(d.sous_volume)}, {nombre(d.sous_fichiers)} fichiers"
       + (f", {periode(d)}" if periode(d) else "")
       + (f", {categorie_dominante(d)}" if categorie_dominante(d) else "") + "\n")
@@ -669,9 +1077,13 @@ def _arbre(res: Resultat, idx: int, prefixe: str, profondeur: int, w, est_racine
     montres, caches = enfants[:ENFANTS_MAX_ARBRE], enfants[ENFANTS_MAX_ARBRE:]
     for n, e in enumerate(montres):
         dernier = n == len(montres) - 1 and not caches
+        if lignes[0] >= LIGNES_ARBRE_MAX:
+            lignes[0] = LIGNES_ARBRE_MAX + 1  # signale la troncature
+            return
         w(prefixe + ("└─ " if dernier else "├─ "))
-        _arbre(res, e, prefixe + ("   " if dernier else "│  "), profondeur, w)
-    if caches:
+        _arbre(res, e, prefixe + ("   " if dernier else "│  "), profondeur, w, lignes=lignes)
+    if caches and lignes[0] < LIGNES_ARBRE_MAX:
+        lignes[0] += 1
         vol = sum(res.dossiers[i].sous_volume for i in caches)
         w(prefixe + f"└─ … {nombre(len(caches))} autres dossiers, {taille_lisible(vol)}\n")
 
@@ -679,13 +1091,14 @@ def _arbre(res: Resultat, idx: int, prefixe: str, profondeur: int, w, est_racine
 def lignes_csv(res: Resultat):
     yield ["Chemin", "Profondeur", "Fichiers (dossier seul)", "Octets (dossier seul)",
            "Fichiers (avec sous-dossiers)", "Octets (avec sous-dossiers)", "Sous-dossiers",
-           "Première année", "Dernière année", "Catégorie dominante", "Incomplet"]
+           "Première année", "Dernière année", "Catégorie dominante", "Incomplet", "Régénérable"]
     for idx, d in enumerate(res.dossiers):
         a = _dt.datetime.fromtimestamp(d.date_min).year if d.date_min is not None else ""
         b = _dt.datetime.fromtimestamp(d.date_max).year if d.date_max is not None else ""
         yield [neutraliser_cellule(_rel(res, idx)), d.profondeur, d.nb_fichiers, d.volume,
                d.sous_fichiers, d.sous_volume, d.sous_dossiers, a, b, categorie_dominante(d),
-               "oui" if d.incomplet else ""]
+               "oui" if d.incomplet else "",
+               f"{d.regen_niveau} : {d.regen}" if d.regen else ""]
 
 
 def _ecrire_sans_ecraser(dossier: str, base: str, ext: str, ecrire) -> str:

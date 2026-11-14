@@ -82,7 +82,8 @@ def test_rapport_complet_et_csv(disque, sortie):
     md, cs = scan.ecrire_rapports(res, sortie, 3)
     texte = open(md, encoding="utf-8").read()
     for titre in ("## 1. Résumé", "## 2. Types", "## 3. Volume par année", "## 4. Arborescence",
-                  "## 5. Sauvegardes", "## 6. Arborescences", "## 7. Les 30", "## 8. Erreurs"):
+                  "## 5. Régénérable", "## 6. Sauvegardes", "## 7. Recouvrement",
+                  "## 8. Arborescences", "## 9. Les 30", "## 10. Erreurs"):
         assert titre in texte
     brut = open(cs, "rb").read()
     assert brut.startswith(b"\xef\xbb\xbf")
@@ -589,3 +590,267 @@ def test_points_d_analyse_windows_simules(disque, monkeypatch):
     res = scan.scanner(str(disque))
     assert res.nb_liens == 2
     assert res.nb_fichiers == 2 and res.volume == 12
+
+
+# ================================================================ cycle 2
+
+def _etiquette(res, *morceaux):
+    d = res.dossiers[idx_de(res, *morceaux)]
+    return (d.regen, d.regen_niveau)
+
+
+def test_ts_typescript_ou_video(disque):
+    fichier(disque / "app.ts", 2000)
+    fichier(disque / "film.TS", 6 * 1024 * 1024)
+    res = scan.scanner(str(disque))
+    assert res.cat_nb["Code / développement"] == 1
+    assert res.cat_nb["Vidéos"] == 1
+
+
+def test_racine_avec_corbeille_n_est_pas_une_copie_systeme(disque):
+    fichier(disque / "$RECYCLE.BIN" / "x", 1)
+    fichier(disque / "System Volume Information" / "y", 1)
+    fichier(disque / "Sauvegardes" / "Windows" / "a.dll", 1)
+    fichier(disque / "Sauvegardes" / "Users" / "b.txt", 1)
+    res = scan.scanner(str(disque))
+    cands = {res.chemin(c.idx): c.genres for c in scan.reperer_sauvegardes(res)}
+    assert str(disque) not in cands
+    assert "Copie de disque système" in cands[str(disque / "Sauvegardes")]
+
+
+def test_regles_regenerable(disque):
+    p = disque / "proj"
+    fichier(p / "package.json", 1)
+    fichier(p / "pom.xml", 1)
+    fichier(p / "node_modules" / "lib" / "index.js", 100)
+    fichier(p / "node_modules" / "lib" / ".git" / "HEAD", 1)       # .git : jamais
+    fichier(p / "target" / "app.jar", 50)
+    fichier(p / ".svn" / "pristine" / "aa.svn-base", 30)
+    fichier(p / ".idea" / "workspace.xml", 3)
+    fichier(p / "venv" / "pyvenv.cfg", 1)
+    fichier(p / "__pycache__" / "m.pyc", 2)
+    fichier(disque / "Photos" / "Target" / "cible.jpg", 10)        # pas de fichier de projet
+    fichier(disque / "Photos" / "build" / "maison.jpg", 10)
+    fichier(disque / "autre" / "venv" / "notes.txt", 10)           # pas de pyvenv.cfg
+    fichier(disque / "Divers" / "Cache" / "important.doc", 10)     # pas sous AppData
+    u = disque / "Users" / "moi" / "AppData"
+    fichier(u / "Roaming" / "Thunderbird" / "prefs.js", 5)
+    fichier(u / "Local" / "Temp" / "t.tmp", 7)
+    fichier(u / "Local" / "Google" / "Chrome" / "User Data" / "Default" / "Cache" / "f_0001", 8)
+    fichier(u / "Local" / "Android" / "Sdk" / "platforms" / "a.jar", 9)
+    fichier(disque / ".thumbnails" / "t.jpg", 4)
+    res = scan.scanner(str(disque))
+    S, C = scan.SUR, scan.A_CONFIRMER
+    assert _etiquette(res, "proj", "node_modules") == (scan.R_NODE, S)
+    assert _etiquette(res, "proj", "node_modules", "lib") == (scan.R_NODE, S)
+    assert _etiquette(res, "proj", "node_modules", "lib", ".git") == (None, None)
+    assert _etiquette(res, "proj", "target") == (scan.R_SORTIES, S)
+    assert _etiquette(res, "proj", ".svn") == (scan.R_SVN, C)
+    assert _etiquette(res, "proj", ".svn", "pristine") == (scan.R_SVN, C)
+    assert _etiquette(res, "proj", ".idea") == (scan.R_IDE, C)
+    assert _etiquette(res, "proj", "venv") == (scan.R_PYTHON, S)
+    assert _etiquette(res, "proj", "__pycache__") == (scan.R_PYTHON, S)
+    assert _etiquette(res, "Photos", "Target") == (None, None)
+    assert _etiquette(res, "Photos", "build") == (None, None)
+    assert _etiquette(res, "autre", "venv") == (None, None)
+    assert _etiquette(res, "Divers", "Cache") == (None, None)
+    assert _etiquette(res, "Users", "moi", "AppData") == (scan.R_APPDATA, C)
+    assert _etiquette(res, "Users", "moi", "AppData", "Roaming", "Thunderbird") == (scan.R_APPDATA, C)
+    assert _etiquette(res, "Users", "moi", "AppData", "Local", "Temp") == (scan.R_CACHE_APPLI, S)
+    assert _etiquette(res, "Users", "moi", "AppData", "Local", "Google", "Chrome", "User Data",
+                      "Default", "Cache") == (scan.R_CACHE_APPLI, S)
+    assert _etiquette(res, "Users", "moi", "AppData", "Local", "Android", "Sdk") == (scan.R_ANDROID, S)
+    assert _etiquette(res, ".thumbnails") == (scan.R_VIGNETTES, S)
+    assert _etiquette(res, "Users") == (None, None)
+
+
+def test_copie_systeme_et_fichiers_systeme(disque):
+    base = disque / "PC" / "2022-09-26"
+    fichier(base / "Windows" / "System32" / "k.dll", 100)
+    fichier(base / "Program Files" / "App" / "a.exe", 50)
+    fichier(base / "ProgramData" / "Licence" / "l.lic", 5)
+    fichier(base / "Windows.old" / "Users" / "moi" / "Documents" / "lettre.doc", 20)
+    fichier(base / "Users" / "moi" / "Documents" / "cv.doc", 3)
+    fichier(base / "pagefile.sys", 1000)
+    fichier(base / "Users" / "moi" / "crash.dmp", 400)
+    res = scan.scanner(str(disque))
+    S, C = scan.SUR, scan.A_CONFIRMER
+    assert _etiquette(res, "PC", "2022-09-26", "Windows") == (scan.R_SYSTEME, S)
+    assert _etiquette(res, "PC", "2022-09-26", "Windows", "System32") == (scan.R_SYSTEME, S)
+    assert _etiquette(res, "PC", "2022-09-26", "Program Files") == (scan.R_SYSTEME, S)
+    assert _etiquette(res, "PC", "2022-09-26", "ProgramData") == (scan.R_PROGRAMDATA, C)
+    assert _etiquette(res, "PC", "2022-09-26", "Windows.old") == (None, None)
+    postes = {p.categorie: p for p in scan.bilan_regenerable(res)}
+    assert postes[scan.R_SYSTEME].volume == 150 and postes[scan.R_SYSTEME].dossiers == 2
+    assert postes[scan.R_FICHIERS].volume == 1400 and postes[scan.R_FICHIERS].fichiers == 2
+    assert postes[scan.R_PROGRAMDATA].volume == 5
+    total = sum(p.volume for p in postes.values())
+    assert total == 1555
+    texte = scan.rendre_rapport(res, 4)
+    assert "## 5. Régénérable" in texte and "1,5 Ko** sûr" in texte
+
+
+def test_bilan_sans_double_comptage(disque):
+    u = disque / "Users" / "moi" / "AppData"
+    fichier(u / "Roaming" / "x.dat", 10)
+    fichier(u / "Local" / "Temp" / "a" / "t.tmp", 20)
+    fichier(u / "Local" / "Temp" / "b" / "t2.tmp", 30)
+    fichier(disque / "doc.txt", 1)
+    res = scan.scanner(str(disque))
+    postes = {p.categorie: p for p in scan.bilan_regenerable(res)}
+    assert postes[scan.R_APPDATA].volume == 10
+    assert postes[scan.R_CACHE_APPLI].volume == 50
+    assert postes[scan.R_CACHE_APPLI].dossiers == 1
+    assert postes[scan.R_CACHE_APPLI].chemins[0][0] == 50
+    assert sum(p.volume for p in postes.values()) + 1 == res.volume
+
+
+def test_regenerable_exclu_de_la_redondance_et_des_doublons(disque, monkeypatch):
+    monkeypatch.setattr(scan, "SEUIL_DOUBLON", 1)
+    for n, proj in enumerate(("p1", "p2", "p3")):
+        fichier(disque / proj / "package.json", 1 + n)
+        fichier(disque / proj / "node_modules" / "lib" / "index.js", 100)
+        fichier(disque / proj / f"code_{proj}.ts", 5)
+    fichier(disque / "a" / "photo.jpg", 70)
+    fichier(disque / "b" / "photo.jpg", 70)
+    res = scan.scanner(str(disque))
+    assert res.redondant_nb == 1 and res.redondant_volume == 70
+    groupes = scan.arborescences_identiques(res)
+    tous = {res.chemin(i) for g in groupes for i in g}
+    assert not any("node_modules" in c for c in tous)
+
+
+def test_unites_et_recouvrement(disque, monkeypatch):
+    monkeypatch.setattr(scan, "SEUIL_UNITE", 1)
+    pc = disque / "Sauvegardes" / "PC Travail"
+    for i in range(4):
+        fichier(pc / "2020-10-20" / "Documents" / f"f{i}.doc", 100)
+    for i in range(4):
+        fichier(pc / "2022-09-26" / "Documents" / f"f{i}.doc", 100)   # copie de 2020 + nouveautés
+    for i in range(4, 8):
+        fichier(pc / "2022-09-26" / "Documents" / f"f{i}.doc", 100)
+    fichier(pc / "2022-09-26" / "node_modules" / "f0.doc", 100)        # régénérable : ignoré
+    fichier(disque / "Sauvegardes" / "Téléphone" / "IMG_1.jpg", 300)
+    fichier(disque / "Sauvegardes" / "Téléphone" / "copie" / "IMG_1.jpg", 300)  # même unité
+    fichier(disque / "Sauvegardes" / "Téléphone" / "IMG_2.jpg", 50)
+    fichier(disque / "Divers" / "IMG_2.jpg", 50)
+    res = scan.scanner(str(disque))
+    noms = {_rel(res, u.idx): u for u in res.unites}
+    assert set(noms) == {os.path.join("Sauvegardes", "PC Travail", "2020-10-20"),
+                         os.path.join("Sauvegardes", "PC Travail", "2022-09-26"),
+                         os.path.join("Sauvegardes", "Téléphone"), "Divers"}
+    a = noms[os.path.join("Sauvegardes", "PC Travail", "2020-10-20")]
+    b = noms[os.path.join("Sauvegardes", "PC Travail", "2022-09-26")]
+    t = noms[os.path.join("Sauvegardes", "Téléphone")]
+    assert (a.volume, a.ailleurs) == (400, 400)
+    assert (b.volume, b.ailleurs) == (800, 400)
+    assert (t.volume, t.fichiers, t.ailleurs) == (350, 2, 50)   # doublon interne non compté
+    texte = scan.rendre_rapport(res, 3)
+    section = texte.split("## 7.")[1].split("## 8.")[0]
+    assert "100 % | 50 %" in section
+    assert "Surtout dans" in section
+
+
+def _rel(res, idx):
+    return scan._rel(res, idx)
+
+
+def test_unites_racine_sans_dossier_sauvegardes(disque, monkeypatch):
+    monkeypatch.setattr(scan, "SEUIL_UNITE", 1)
+    fichier(disque / "PC A" / "x.doc", 10)
+    fichier(disque / "PC B" / "x.doc", 10)
+    fichier(disque / "$RECYCLE.BIN" / "y", 10)
+    res = scan.scanner(str(disque))
+    assert sorted(_rel(res, u.idx) for u in res.unites) == ["PC A", "PC B"]
+    assert res.couples and res.couples[0][2] == 10
+
+
+def test_petites_unites_masquees(disque):
+    fichier(disque / "A" / "x.doc", 10)
+    fichier(disque / "B" / "x.doc", 10)
+    res = scan.scanner(str(disque))
+    section = scan.rendre_rapport(res, 2).split("## 7.")[1].split("## 8.")[0]
+    assert "Aucune unité de plus de" in section
+
+
+def test_arbre_tronque(disque, monkeypatch):
+    monkeypatch.setattr(scan, "LIGNES_ARBRE_MAX", 5)
+    for i in range(10):
+        fichier(disque / f"d{i}" / "f.txt", 1)
+    res = scan.scanner(str(disque))
+    texte = scan.rendre_rapport(res, 3)
+    arbre = texte.split("## 4.")[1].split("## 5.")[0]
+    assert arbre.count("fichiers") <= 5
+    assert "Arbre tronqué" in arbre
+
+
+def test_etiquette_dans_l_arbre_et_le_csv(disque, sortie):
+    fichier(disque / "proj" / "package.json", 1)
+    fichier(disque / "proj" / "node_modules" / "lib" / "i.js", 1)
+    res = scan.scanner(str(disque))
+    arbre = scan.rendre_rapport(res, 4).split("## 4.")[1].split("## 5.")[0]
+    assert arbre.count("[régénérable]") == 1
+    _, cs = scan.ecrire_rapports(res, sortie, 3)
+    lignes = list(csv.reader(open(cs, encoding="utf-8-sig"), delimiter=";"))
+    assert lignes[0][-1] == "Régénérable"
+    col = {l[0]: l[-1] for l in lignes[1:]}
+    assert col[os.path.join("proj", "node_modules")] == f"sûr : {scan.R_NODE}"
+    assert col["proj"] == ""
+
+
+def test_interruption_sans_recouvrement(disque, sortie, monkeypatch):
+    fichier(disque / "A" / "x.doc", 10)
+    fichier(disque / "B" / "x.doc", 10)
+    vrai = os.scandir
+    appels = {"n": 0}
+
+    def faux(chemin):
+        appels["n"] += 1
+        if appels["n"] == 2:
+            raise KeyboardInterrupt
+        return vrai(chemin)
+
+    monkeypatch.setattr(scan.os, "scandir", faux)
+    res = scan.scanner(str(disque))
+    assert res.interrompu and res.unites == [] and res.couples == []
+    assert "Non calculé" in scan.rendre_rapport(res, 2).split("## 7.")[1].split("## 8.")[0]
+
+
+def test_ctrl_c_pendant_l_analyse(disque, sortie, monkeypatch):
+    fichier(disque / "A" / "x.doc", 10)
+
+    def casse(res):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(scan, "analyser_fichiers", casse)
+    assert scan.main([str(disque), "--sortie", sortie]) == 130
+    md = [n for n in os.listdir(sortie) if n.endswith(".md")][0]
+    assert "SCAN INTERROMPU" in open(os.path.join(sortie, md), encoding="utf-8").read()
+
+
+def test_fichier_hors_unite_puis_dans_deux_unites(disque, monkeypatch):
+    monkeypatch.setattr(scan, "SEUIL_UNITE", 1)
+    sv = disque / "Sauvegardes"
+    fichier(sv / "lisez-moi.doc", 40)            # directement dans le conteneur : hors unité
+    fichier(sv / "A" / "lisez-moi.doc", 40)
+    fichier(sv / "A" / "sous" / "lisez-moi.doc", 40)   # doublon interne à A
+    fichier(sv / "B" / "lisez-moi.doc", 40)
+    res = scan.scanner(str(disque))
+    u = {_rel(res, x.idx): x for x in res.unites}
+    a, b = u[os.path.join("Sauvegardes", "A")], u[os.path.join("Sauvegardes", "B")]
+    assert (a.volume, a.fichiers, a.ailleurs) == (40, 1, 40)
+    assert (b.volume, b.fichiers, b.ailleurs) == (40, 1, 40)
+    assert [v for _, _, v in res.couples] == [40]
+    assert res.redondant_nb == 3 and res.redondant_volume == 120
+
+
+def test_fichier_banal_exclu_des_couples(disque, monkeypatch):
+    monkeypatch.setattr(scan, "SEUIL_UNITE", 1)
+    monkeypatch.setattr(scan, "UNITES_MAX_PAR_FICHIER", 3)
+    for i in range(5):
+        fichier(disque / f"U{i}" / "desktop.ini", 10)
+    fichier(disque / "U0" / "photo.jpg", 100)
+    fichier(disque / "U1" / "photo.jpg", 100)
+    res = scan.scanner(str(disque))
+    assert all(x.ailleurs >= 10 for x in res.unites)
+    assert [v for _, _, v in res.couples] == [100]
