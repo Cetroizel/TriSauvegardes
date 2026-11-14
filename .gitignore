@@ -1,0 +1,12 @@
+# Liste blanche : tout est ignoré sauf le code et la doc.
+*
+!*/
+!.gitignore
+!LISEZMOI.md
+!scan.py
+!tests/
+!tests/*.py
+!docs/
+!docs/*.md
+__pycache__/
+rapports/
