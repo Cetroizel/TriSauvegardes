@@ -4,6 +4,8 @@
 !.gitignore
 !LISEZMOI.md
 !scan.py
+!plan.py
+!trisauvegardes.py
 !tests/
 !tests/*.py
 !docs/
