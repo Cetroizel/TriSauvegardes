@@ -28,9 +28,10 @@ import re
 import stat as _stat
 import sys
 import time
+import unicodedata
 from dataclasses import dataclass, field
 
-VERSION = "2.0"
+VERSION = "2.1"
 
 # --------------------------------------------------------------------------------------
 # Paramètres
@@ -290,7 +291,7 @@ class Dossier:
                  "nb_fichiers", "volume", "sous_fichiers", "sous_volume", "sous_dossiers",
                  "date_min", "date_max", "volume_cat", "signature", "empreinte",
                  "incomplet", "liste", "nb_liens", "regen", "regen_niveau",
-                 "regen_fic_nb", "regen_fic_vol")
+                 "regen_fic_nb", "regen_fic_vol", "erreur_propre", "marqueurs_dossiers")
 
     def __init__(self, nom: str, parent: int | None, profondeur: int):
         self.nom = nom
@@ -315,6 +316,8 @@ class Dossier:
         self.regen_niveau: str | None = None   # SUR ou A_CONFIRMER
         self.regen_fic_nb = 0                  # fichiers régénérables isolés (pagefile…)
         self.regen_fic_vol = 0
+        self.erreur_propre = False             # erreur de lecture dans ce dossier même
+        self.marqueurs_dossiers: set | None = None  # marqueurs de profil qui sont des dossiers
 
 
 @dataclass
@@ -364,6 +367,35 @@ class Resultat:
 # --------------------------------------------------------------------------------------
 
 
+LIEN, DOSSIER, FICHIER, AUTRE = "lien", "dossier", "fichier", "autre"
+
+
+def classer_entree(entree) -> tuple[str, os.stat_result]:
+    """Nature d'une entrée de os.scandir, sans jamais suivre un lien : (genre, stat).
+    Lève OSError si l'entrée ne peut pas être lue. Partagé par scan.py et plan.py."""
+    st = entree.stat(follow_symlinks=False)
+    est_lien = entree.is_symlink()
+    est_jonction = getattr(entree, "is_junction", lambda: False)()
+    est_rep = _stat.S_ISDIR(st.st_mode)
+    reparse = getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT
+    tag = getattr(st, "st_reparse_tag", 0)
+    # Dossier point d'analyse : on ne le suit pas s'il redirige ailleurs, ou dans le doute.
+    redirige = est_rep and reparse and (not tag or tag & IO_REPARSE_TAG_NAME_SURROGATE)
+    if est_lien or est_jonction or redirige:
+        return LIEN, st
+    if est_rep:
+        return DOSSIER, st
+    if _stat.S_ISREG(st.st_mode):
+        return FICHIER, st
+    return AUTRE, st  # périphériques, tubes… (n'existent pas sur un disque Windows)
+
+
+def nom_marqueur(nom: str) -> str:
+    """Forme de comparaison des marqueurs : minuscules, Unicode NFC (noms venus d'un Mac)."""
+    nom = nom.lower()
+    return nom if nom.isascii() else unicodedata.normalize("NFC", nom)
+
+
 def _noter_erreur(res: Resultat, chemin: str, exc: OSError, nom: str) -> None:
     genre = type_erreur(exc, nom)
     res.erreurs_par_type[genre] = res.erreurs_par_type.get(genre, 0) + 1
@@ -394,7 +426,7 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
             try:
                 it = os.scandir(chemin_systeme(idx))
             except OSError as exc:
-                d.incomplet = True
+                d.incomplet = d.erreur_propre = True
                 _noter_erreur(res, sur(chemin), exc, d.nom)
                 continue
             with it:
@@ -404,7 +436,7 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
                     except StopIteration:
                         break
                     except OSError as exc:
-                        d.incomplet = True
+                        d.incomplet = d.erreur_propre = True
                         _noter_erreur(res, sur(chemin), exc, d.nom)
                         break
                     nom = entree.name
@@ -413,37 +445,37 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
                         prochain_affichage = horloge() + INTERVALLE_PROGRESSION
                         afficher(_ligne_progression(res, chemin))
                     nom_min = nom.lower()
-                    if nom_min in MARQUEURS:
-                        d.noms_entrees.add(nom_min)
+                    nom_m = nom_min if nom_min.isascii() else unicodedata.normalize("NFC", nom_min)
+                    if nom_m in MARQUEURS and nom_m != "ntuser.dat":
+                        d.noms_entrees.add(nom_m)
                     elif extension(nom) in EXT_PROJET:
                         d.noms_entrees.add(MARQUEUR_PROJET)
                     try:
-                        st = entree.stat(follow_symlinks=False)
-                        est_lien = entree.is_symlink()
-                        est_jonction = getattr(entree, "is_junction", lambda: False)()
-                        est_rep = _stat.S_ISDIR(st.st_mode)
-                        reparse = getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT
-                        tag = getattr(st, "st_reparse_tag", 0)
+                        genre, st = classer_entree(entree)
                     except OSError as exc:
-                        d.incomplet = True
+                        d.incomplet = d.erreur_propre = True
                         _noter_erreur(res, sur(os.path.join(chemin, nom)), exc, nom)
                         continue
-                    # Dossier point d'analyse : on ne le suit pas s'il redirige ailleurs, ou dans le doute.
-                    redirige = est_rep and reparse and (not tag or tag & IO_REPARSE_TAG_NAME_SURROGATE)
-                    if est_lien or est_jonction or redirige:
+                    if genre == LIEN:
                         res.nb_liens += 1
                         d.nb_liens += 1
                         if len(res.liens) < ERREURS_DETAILLEES_MAX:
                             res.liens.append(sur(os.path.join(chemin, nom)))
                         continue
-                    if est_rep:
+                    if genre == DOSSIER:
+                        if nom_m in MARQUEURS_PROFIL:
+                            if d.marqueurs_dossiers is None:
+                                d.marqueurs_dossiers = set()
+                            d.marqueurs_dossiers.add(nom_m)
                         enfant = Dossier(nom, idx, d.profondeur + 1)
                         dossiers.append(enfant)
                         d.enfants.append(len(dossiers) - 1)
                         a_faire.append(len(dossiers) - 1)
                         continue
-                    if not _stat.S_ISREG(st.st_mode):
-                        continue  # périphériques, tubes… (n'existent pas sur un disque Windows)
+                    if genre != FICHIER:
+                        continue
+                    if nom_m == "ntuser.dat":  # seulement le vrai fichier (pas un lien ni un dossier)
+                        d.noms_entrees.add(nom_m)
                     taille = st.st_size
                     ext = extension(nom)
                     if ext == "ts":  # TypeScript, ou vidéo MPEG-TS si gros
@@ -541,6 +573,55 @@ def _consolider(res: Resultat) -> None:
                 p.date_max = d.date_max
 
 
+# Rôle des dossiers standard d'un profil (pour la détection stricte et le rangement).
+ROLES_STANDARD = {
+    "desktop": "Bureau", "bureau": "Bureau",
+    "documents": "Documents", "mes documents": "Documents", "my documents": "Documents",
+    "downloads": "Téléchargements", "téléchargements": "Téléchargements",
+    "pictures": "Images", "images": "Images", "mes images": "Images", "my pictures": "Images",
+    "music": "Musique", "musique": "Musique", "ma musique": "Musique", "my music": "Musique",
+    "videos": "Vidéos", "vidéos": "Vidéos", "mes vidéos": "Vidéos", "my videos": "Vidéos",
+}
+
+
+def est_profil_strict(d: Dossier) -> bool:
+    """Profil utilisateur pour le rangement : NTUSER.DAT ou un dossier AppData, ou au moins
+    3 dossiers standard de rôles différents ; pas de fichier de projet ; pas lui-même un dossier
+    standard ; jamais la racine."""
+    if d.parent is None or nom_marqueur(d.nom) in ROLES_STANDARD:
+        return False
+    if d.noms_entrees & (FICHIERS_PROJET | {MARQUEUR_PROJET}):
+        return False
+    dossiers = d.marqueurs_dossiers or set()
+    if "appdata" in dossiers:
+        return True
+    if "ntuser.dat" in d.noms_entrees:  # n'y est que si c'est un vrai fichier
+        return True
+    return len({ROLES_STANDARD[n] for n in dossiers if n in ROLES_STANDARD}) >= 3
+
+
+def est_profil_fort(d: Dossier) -> bool:
+    """Profil prouvé par NTUSER.DAT ou un dossier AppData (pas seulement par des dossiers
+    standard). Seul un profil fort annule le statut de conteneur : des copies « Bureau »,
+    « Documents », « Images » posées en vrac dans « Sauvegardes » ne doivent pas l'avaler."""
+    return est_profil_strict(d) and ("ntuser.dat" in d.noms_entrees
+                                     or "appdata" in (d.marqueurs_dossiers or ()))
+
+
+def volumes_utiles(res: Resultat) -> list[int]:
+    """Volume de chaque sous-arborescence hors régénérable (dossiers étiquetés et fichiers
+    système isolés). Calculé à part : le parcours n'est pas modifié."""
+    dossiers = res.dossiers
+    vol = [0] * len(dossiers)
+    for i in range(len(dossiers) - 1, -1, -1):
+        d = dossiers[i]
+        if d.regen is None:
+            vol[i] += d.volume - d.regen_fic_vol
+        if d.parent is not None:
+            vol[d.parent] += vol[i]
+    return vol
+
+
 def est_copie_systeme(d: Dossier) -> bool:
     """Au moins 2 marqueurs de disque système, dont un fort (Windows, Program Files, Users…)."""
     systeme = d.noms_entrees & MARQUEURS_SYSTEME
@@ -618,6 +699,8 @@ def _est_conteneur(res: Resultat, idx: int) -> bool:
     d = res.dossiers[idx]
     if d.parent is None:
         return True
+    if est_profil_fort(d):  # un profil prouvé n'est jamais un conteneur : c'est une unité
+        return False
     if RE_NOM_EVOCATEUR.search(d.nom):
         return True
     dates = sum(1 for e in d.enfants if RE_DATE_NOM.search(res.dossiers[e].nom))
@@ -766,9 +849,10 @@ def arborescences_identiques(res: Resultat) -> list[list[int]]:
     """Groupes maximaux de dossiers de même empreinte (noms + tailles), complets et assez gros."""
     if res.interrompu:
         return []
+    utile = volumes_utiles(res)
     groupes: dict[bytes, list[int]] = {}
     for idx, d in enumerate(res.dossiers):
-        if d.parent is None or d.incomplet or d.sous_fichiers == 0 or d.sous_volume < SEUIL_DOUBLON \
+        if d.parent is None or d.incomplet or d.sous_fichiers == 0 or utile[idx] < SEUIL_DOUBLON \
                 or not est_utile(d):
             continue
         groupes.setdefault(d.empreinte, []).append(idx)
@@ -783,7 +867,7 @@ def arborescences_identiques(res: Resultat) -> list[list[int]]:
                 if fp_parent in multiples and len(set(parents)) == len(parents):
                     continue  # déjà couvert par le groupe des parents
         resultat.append(sorted(membres, key=lambda i: res.chemin(i).lower()))
-    resultat.sort(key=lambda m: -res.dossiers[m[0]].sous_volume * (len(m) - 1))
+    resultat.sort(key=lambda m: (-min(utile[i] for i in m) * (len(m) - 1), res.chemin(m[0]).lower()))
     return resultat
 
 
@@ -954,12 +1038,17 @@ def rendre_rapport(res: Resultat, profondeur: int) -> str:
         if not groupes:
             w("Aucune.\n")
         total = 0
+        utile = volumes_utiles(res) if groupes else []
         for n, membres in enumerate(groupes[:GROUPES_DOUBLONS_MAX], 1):
             d = res.dossiers[membres[0]]
-            gain = d.sous_volume * (len(membres) - 1)
+            vol = min(utile[i] for i in membres)  # prudent : le plus petit volume utile du groupe
+            gain = vol * (len(membres) - 1)
             total += gain
-            w(f"**Groupe {n}** — {len(membres)} exemplaires de {taille_lisible(d.sous_volume)} "
-              f"({nombre(d.sous_fichiers)} fichiers), {taille_lisible(gain)} en trop :\n\n")
+            regen = f", dont {taille_lisible(d.sous_volume - vol)} régénérable non compté" \
+                if d.sous_volume > vol else ""
+            w(f"**Groupe {n}** — {len(membres)} exemplaires de {taille_lisible(vol)} utiles "
+              f"({nombre(d.sous_fichiers)} fichiers, régénérable compris{regen}), "
+              f"{taille_lisible(gain)} en trop :\n\n")
             for m in membres:
                 w(f"- {_md(_rel(res, m))}\n")
             w("\n")
@@ -995,7 +1084,8 @@ def rendre_rapport(res: Resultat, profondeur: int) -> str:
 
 def _section_recouvrement(res: Resultat, w) -> None:
     w("Les *unités* sont les sauvegardes du disque : les sous-dossiers de la racine, d'un dossier au "
-      "nom de sauvegarde ou d'un dossier qui contient des copies datées. Volumes hors régénérable, "
+      "nom de sauvegarde ou d'un dossier qui contient des copies datées (sauf un profil prouvé par "
+      "NTUSER.DAT ou AppData, qui reste une seule unité). Volumes hors régénérable, "
       "chaque fichier (nom + taille) compté une fois par unité. « Présent ailleurs » : même nom et "
       "même taille dans une autre unité. **Contenu non vérifié.**\n\n")
     montrees = [k for k, u in enumerate(res.unites) if u.volume >= SEUIL_UNITE]
@@ -1011,7 +1101,7 @@ def _section_recouvrement(res: Resultat, w) -> None:
     for k in montrees:
         u = res.unites[k]
         part = f"{taille_lisible(u.ailleurs)} ({round(100 * u.ailleurs / u.volume)} %)"
-        if k in meilleur:
+        if k in meilleur and round(100 * meilleur[k][1] / u.volume) >= 1:  # au moins 1 % affiché
             y, v = meilleur[k]
             dans = f"{_md(_rel(res, res.unites[y].idx))} ({round(100 * v / u.volume)} %)"
         else:

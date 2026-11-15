@@ -854,3 +854,152 @@ def test_fichier_banal_exclu_des_couples(disque, monkeypatch):
     res = scan.scanner(str(disque))
     assert all(x.ailleurs >= 10 for x in res.unites)
     assert [v for _, _, v in res.couples] == [100]
+
+
+# ================================================================ cycle 3
+
+def test_doublons_volume_utile_hors_regenerable(disque, monkeypatch):
+    monkeypatch.setattr(scan, "SEUIL_DOUBLON", 50)
+    for s in ("S1", "S2"):
+        fichier(disque / s / "web" / "package.json", 1)
+        fichier(disque / s / "web" / "src.ts", 10)
+        fichier(disque / s / "web" / "node_modules" / "gros.js", 1000)
+        fichier(disque / s / f"autre_{s}.txt", 1)
+    res = scan.scanner(str(disque))
+    assert scan.arborescences_identiques(res) == []   # 11 o utiles < seuil de 50 o
+    monkeypatch.setattr(scan, "SEUIL_DOUBLON", 5)
+    groupes = scan.arborescences_identiques(res)
+    assert len(groupes) == 1
+    section = scan.rendre_rapport(res, 2).split("## 8.")[1].split("## 9.")[0]
+    assert "11 o utiles" in section and "régénérable non compté" in section and "11 o en trop" in section
+
+
+def test_surtout_dans_masque_sous_1_pourcent(disque, monkeypatch):
+    monkeypatch.setattr(scan, "SEUIL_UNITE", 1)
+    fichier(disque / "A" / "commun.doc", 1)
+    fichier(disque / "A" / "gros.doc", 1000)
+    fichier(disque / "B" / "commun.doc", 1)
+    res = scan.scanner(str(disque))
+    section = scan.rendre_rapport(res, 2).split("## 7.")[1].split("## 8.")[0]
+    ligne_a = [l for l in section.splitlines() if l.startswith("| A |")][0]
+    assert ligne_a.endswith("| — |")
+    ligne_b = [l for l in section.splitlines() if l.startswith("| B |")][0]
+    assert "A (100 %)" in ligne_b
+
+
+def test_erreur_propre_et_marqueurs_dossiers(disque, monkeypatch):
+    fichier(disque / "P" / "Documents" / "f.txt", 1)
+    fichier(disque / "P" / "documents.txt", 1)
+    fichier(disque / "Q" / "x.txt", 1)
+    fichier(disque / "Q" / "R" / "y.txt", 1)
+    vrai = os.scandir
+
+    def faux(chemin):
+        if str(chemin).endswith(os.sep + "R"):
+            raise PermissionError(13, "Accès refusé")
+        return vrai(chemin)
+
+    monkeypatch.setattr(scan.os, "scandir", faux)
+    res = scan.scanner(str(disque))
+    p = res.dossiers[idx_de(res, "P")]
+    assert p.marqueurs_dossiers == {"documents"}
+    assert res.dossiers[idx_de(res, "Q")].marqueurs_dossiers is None
+    assert res.dossiers[idx_de(res, "Q", "R")].erreur_propre
+    q = res.dossiers[idx_de(res, "Q")]
+    assert q.incomplet and not q.erreur_propre
+
+
+def test_profil_strict(disque):
+    fichier(disque / "u1" / "NTUSER.DAT", 1)
+    fichier(disque / "u1" / "x.txt", 1)
+    fichier(disque / "u2" / "AppData" / "a", 1)
+    for d in ("Bureau", "Documents", "Images"):
+        fichier(disque / "u3" / d / "f", 1)
+    for d in ("Documents", "Mes documents"):           # même rôle : 1 seul
+        fichier(disque / "u4" / d / "f", 1)
+    fichier(disque / "u4" / "Images" / "f", 1)
+    fichier(disque / "u5" / "ntuser.dat" / "f", 1)      # un dossier, pas le fichier
+    res = scan.scanner(str(disque))
+    strict = {n: scan.est_profil_strict(res.dossiers[idx_de(res, n)]) for n in ("u1", "u2", "u3", "u4", "u5")}
+    assert strict == {"u1": True, "u2": True, "u3": True, "u4": False, "u5": False}
+    assert not scan.est_profil_strict(res.dossiers[0])
+
+
+def test_copies_en_vrac_n_avalent_pas_le_conteneur(disque, monkeypatch):
+    """Relecture I1 : « Sauvegardes » avec Bureau, Documents, Images en vrac reste un conteneur."""
+    monkeypatch.setattr(scan, "SEUIL_UNITE", 1)
+    sv = disque / "Sauvegardes"
+    for d in ("Bureau", "Documents", "Images"):
+        fichier(sv / d / "f.txt", 1)
+    for i in range(3):
+        fichier(sv / "PC Travail" / "2020-10-20" / f"f{i}.doc", 100)
+        fichier(sv / "PC Travail" / "2022-09-26" / f"f{i}.doc", 100)
+    res = scan.scanner(str(disque))
+    noms = sorted(scan._rel(res, u.idx) for u in res.unites)
+    assert len(noms) == 5 and os.path.join("Sauvegardes", "PC Travail", "2022-09-26") in noms
+    assert any(v == 300 for _, _, v in res.couples)
+
+
+def test_profil_fort_reste_une_unite(disque):
+    base = disque / "Sauvegarde PC Cyril"
+    fichier(base / "AppData" / "x", 1)
+    fichier(base / "2019-01-01" / "a", 1)
+    fichier(base / "2019-02-01" / "b", 1)
+    res = scan.scanner(str(disque))
+    assert [scan._rel(res, u.idx) for u in res.unites] == ["Sauvegarde PC Cyril"]
+
+
+def test_frontiere_1_pourcent(disque, monkeypatch):
+    monkeypatch.setattr(scan, "SEUIL_UNITE", 1)
+    fichier(disque / "A" / "commun.doc", 10)
+    fichier(disque / "A" / "gros.doc", 990)        # 10/1000 = 1,0 % : affiché
+    fichier(disque / "B" / "commun.doc", 10)
+    fichier(disque / "B" / "gros_b.doc", 1000)
+    fichier(disque / "C" / "petit.doc", 4)
+    fichier(disque / "C" / "x.doc", 1000)          # 4/1004 = 0,4 % : masqué
+    fichier(disque / "D" / "petit.doc", 4)
+    res = scan.scanner(str(disque))
+    section = scan.rendre_rapport(res, 2).split("## 7.")[1].split("**Couples")[0]
+    ligne = {l.split("|")[1].strip(): l for l in section.splitlines() if l.startswith("| ") and "|" in l[2:]}
+    assert ligne["A"].endswith("B (1 %) |")
+    assert ligne["C"].endswith("| — |")
+
+
+def test_profil_strict_negatifs(disque, tmp_path):
+    for d in ("Desktop", "Documents", "Pictures"):
+        fichier(disque / "projet" / d / "f", 1)
+    fichier(disque / "projet" / "package.json", 1)
+    for d in ("Desktop", "Documents", "Pictures"):
+        fichier(disque / "Documents" / d / "f", 1)        # nom standard lui-même
+    os.makedirs(disque / "liens")
+    fichier(tmp_path / "ailleurs" / "NTUSER.DAT", 1)
+    os.makedirs(tmp_path / "ailleurs" / "AppData")
+    if os.name != "nt":
+        os.symlink(tmp_path / "ailleurs" / "NTUSER.DAT", disque / "liens" / "NTUSER.DAT")
+        os.symlink(tmp_path / "ailleurs" / "AppData", disque / "liens" / "AppData")
+    res = scan.scanner(str(disque))
+    for n in ("projet", "Documents", "liens"):
+        assert not scan.est_profil_strict(res.dossiers[idx_de(res, n)]), n
+
+
+def test_erreur_propre_apres_entree_illisible(disque, monkeypatch):
+    fichier(disque / "a" / "f.txt", 1)
+    vrai = scan.classer_entree
+
+    def faux(e):
+        if e.name == "f.txt":
+            raise OSError(5, "E/S")
+        return vrai(e)
+
+    monkeypatch.setattr(scan, "classer_entree", faux)
+    res = scan.scanner(str(disque))
+    assert res.dossiers[idx_de(res, "a")].erreur_propre
+
+
+def test_volumes_utiles_sans_fichiers_systeme(disque):
+    fichier(disque / "a" / "doc.txt", 10)
+    fichier(disque / "a" / "hiberfil.sys", 1000)
+    fichier(disque / "a" / "node_modules" / "x.js", 500)
+    res = scan.scanner(str(disque))
+    vol = scan.volumes_utiles(res)
+    assert vol[idx_de(res, "a")] == 10 and vol[0] == 10
