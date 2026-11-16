@@ -1,0 +1,51 @@
+Source;Source exacte (hex);Taille;Modifié (ns);Catégorie;Origine;Décision;Détail;Cible;Fichiers
+$RECYCLE.BIN/z;;44;1433152800000000000;Autres;Hors sauvegarde;copier;;Régénérable\Hors sauvegarde\$RECYCLE.BIN\z;1
+Sauvegardes/notes.txt;;3;1433152800000000000;Documents;Hors sauvegarde;copier;;Documents\Hors sauvegarde\Sauvegardes\notes.txt;1
+Sauvegardes/PC Proche/AppData/Roaming/y.ini;;3;1433152800000000000;Programmes / système;PC Proche;copier;à confirmer;À confirmer\PC Proche\AppData\Roaming\y.ini;1
+Sauvegardes/PC Proche/Desktop/film.mp4;;4000;1433152800000000000;Vidéos;PC Proche;copier;;Bureau\PC Proche\Desktop\film.mp4;1
+Sauvegardes/PC Proche/Documents/lettre.doc;;30;1433152800000000000;Documents;PC Proche;copier;;Documents\PC Proche\Documents\lettre.doc;1
+Sauvegardes/PC Proche/Pictures/x.jpg;;300;1433152800000000000;Photos;PC Proche;copier;;Images\PC Proche\Pictures\x.jpg;1
+Sauvegardes/PC Travail/2020-10-20/pagefile.sys;;777;1433152800000000000;Programmes / système;PC Travail - 2020-10-20;copier;;Régénérable\PC Travail - 2020-10-20\pagefile.sys;1
+Sauvegardes/PC Travail/2020-10-20/Program Files/a.exe;;9;1433152800000000000;Programmes / système;PC Travail - 2020-10-20;copier;;Régénérable\PC Travail - 2020-10-20\Program Files\a.exe;1
+Sauvegardes/PC Travail/2020-10-20/Users/desktop.ini;;1;1433152800000000000;Programmes / système;PC Travail - 2020-10-20;copier;;Logiciels\PC Travail - 2020-10-20\Users\desktop.ini;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/NTUSER.DAT;;30;1433152800000000000;Programmes / système;PC Travail - 2020-10-20 - moi;copier;;Logiciels\PC Travail - 2020-10-20 - moi\NTUSER.DAT;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/AppData/Local/Temp/t.tmp;;100;1433152800000000000;Programmes / système;PC Travail - 2020-10-20 - moi;copier;;Régénérable\PC Travail - 2020-10-20 - moi\AppData\Local\Temp\t.tmp;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/AppData/Roaming/app/conf.ini;;20;1433152800000000000;Programmes / système;PC Travail - 2020-10-20 - moi;copier;à confirmer;À confirmer\PC Travail - 2020-10-20 - moi\AppData\Roaming\app\conf.ini;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/Desktop/a.txt;;10;1433152800000000000;Documents;PC Travail - 2020-10-20 - moi;copier;;Bureau\PC Travail - 2020-10-20 - moi\Desktop\a.txt;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/Documents/a.txt;;10;1433152800000000000;Documents;PC Travail - 2020-10-20 - moi;copier;;Documents\PC Travail - 2020-10-20 - moi\Documents\a.txt;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/Documents/Perso/banque/releve.pdf;;70;1433152800000000000;Documents;PC Travail - 2020-10-20 - moi;copier;;Documents\PC Travail - 2020-10-20 - moi\Documents\Perso\banque\releve.pdf;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/Downloads/a.txt;;10;1433152800000000000;Documents;PC Travail - 2020-10-20 - moi;copier;;Téléchargements\PC Travail - 2020-10-20 - moi\Downloads\a.txt;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/Music/a.txt;;10;1433152800000000000;Documents;PC Travail - 2020-10-20 - moi;copier;;Musique\PC Travail - 2020-10-20 - moi\Music\a.txt;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/Pictures/a.txt;;10;1433152800000000000;Documents;PC Travail - 2020-10-20 - moi;copier;;Images\PC Travail - 2020-10-20 - moi\Pictures\a.txt;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/Pictures/Vacances/p.jpg;;5000;1433152800000000000;Photos;PC Travail - 2020-10-20 - moi;copier;;Images\PC Travail - 2020-10-20 - moi\Pictures\Vacances\p.jpg;1
+Sauvegardes/PC Travail/2020-10-20/Users/moi/Videos/a.txt;;10;1433152800000000000;Documents;PC Travail - 2020-10-20 - moi;copier;;Vidéos\PC Travail - 2020-10-20 - moi\Videos\a.txt;1
+Sauvegardes/PC Travail/2020-10-20/Windows/System32/k.dll;;900;1433152800000000000;Programmes / système;PC Travail - 2020-10-20;copier;;Régénérable\PC Travail - 2020-10-20\Windows\System32\k.dll;1
+Sauvegardes/PC Travail/2020-10-20/projets/site/package.json;;2;1433152800000000000;Code / développement;PC Travail - 2020-10-20;copier;;Projets\PC Travail - 2020-10-20\projets\site\package.json;1
+Sauvegardes/PC Travail/2020-10-20/projets/site/.svn/p.svn-base;;7;1433152800000000000;Code / développement;PC Travail - 2020-10-20;copier;à confirmer;Projets\PC Travail - 2020-10-20\projets\site\.svn\p.svn-base;1
+Sauvegardes/PC Travail/2020-10-20/projets/site/node_modules/x/i.js;;500;1433152800000000000;Code / développement;PC Travail - 2020-10-20;copier;;Régénérable\PC Travail - 2020-10-20\projets\site\node_modules\x\i.js;1
+Sauvegardes/PC Travail/2020-10-20/projets/site/src/app.ts;;40;1433152800000000000;Code / développement;PC Travail - 2020-10-20;copier;;Projets\PC Travail - 2020-10-20\projets\site\src\app.ts;1
+Sauvegardes/PC Travail/2020-10-20/projets/site-api/pom.xml;;3;1433152800000000000;Code / développement;PC Travail - 2020-10-20;copier;;Projets\PC Travail - 2020-10-20\projets\site-api\pom.xml;1
+Sauvegardes/PC Travail/2020-10-20/projets/site-api/src/A.java;;60;1433152800000000000;Code / développement;PC Travail - 2020-10-20;copier;;Projets\PC Travail - 2020-10-20\projets\site-api\src\A.java;1
+Sauvegardes/PC Travail/2023-04-27/pagefile.sys;;777;1433152800000000000;Programmes / système;PC Travail - 2023-04-27;copier;;Régénérable\PC Travail - 2023-04-27\pagefile.sys;1
+Sauvegardes/PC Travail/2023-04-27/Program Files/a.exe;;9;1433152800000000000;Programmes / système;PC Travail - 2023-04-27;copier;;Régénérable\PC Travail - 2023-04-27\Program Files\a.exe;1
+Sauvegardes/PC Travail/2023-04-27/Users/desktop.ini;;1;1433152800000000000;Programmes / système;PC Travail - 2023-04-27;copier;;Logiciels\PC Travail - 2023-04-27\Users\desktop.ini;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/NTUSER.DAT;;30;1433152800000000000;Programmes / système;PC Travail - 2023-04-27 - moi;copier;;Logiciels\PC Travail - 2023-04-27 - moi\NTUSER.DAT;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/AppData/Local/Temp/t.tmp;;100;1433152800000000000;Programmes / système;PC Travail - 2023-04-27 - moi;copier;;Régénérable\PC Travail - 2023-04-27 - moi\AppData\Local\Temp\t.tmp;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/AppData/Roaming/app/conf.ini;;20;1433152800000000000;Programmes / système;PC Travail - 2023-04-27 - moi;copier;à confirmer;À confirmer\PC Travail - 2023-04-27 - moi\AppData\Roaming\app\conf.ini;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/Desktop/a.txt;;10;1433152800000000000;Documents;PC Travail - 2023-04-27 - moi;copier;;Bureau\PC Travail - 2023-04-27 - moi\Desktop\a.txt;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/Documents/a.txt;;10;1433152800000000000;Documents;PC Travail - 2023-04-27 - moi;copier;;Documents\PC Travail - 2023-04-27 - moi\Documents\a.txt;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/Documents/Perso/banque/releve.pdf;;70;1433152800000000000;Documents;PC Travail - 2023-04-27 - moi;copier;;Documents\PC Travail - 2023-04-27 - moi\Documents\Perso\banque\releve.pdf;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/Downloads/a.txt;;10;1433152800000000000;Documents;PC Travail - 2023-04-27 - moi;copier;;Téléchargements\PC Travail - 2023-04-27 - moi\Downloads\a.txt;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/Music/a.txt;;10;1433152800000000000;Documents;PC Travail - 2023-04-27 - moi;copier;;Musique\PC Travail - 2023-04-27 - moi\Music\a.txt;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/Pictures/a.txt;;10;1433152800000000000;Documents;PC Travail - 2023-04-27 - moi;copier;;Images\PC Travail - 2023-04-27 - moi\Pictures\a.txt;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/Pictures/Vacances/p.jpg;;5000;1433152800000000000;Photos;PC Travail - 2023-04-27 - moi;copier;;Images\PC Travail - 2023-04-27 - moi\Pictures\Vacances\p.jpg;1
+Sauvegardes/PC Travail/2023-04-27/Users/moi/Videos/a.txt;;10;1433152800000000000;Documents;PC Travail - 2023-04-27 - moi;copier;;Vidéos\PC Travail - 2023-04-27 - moi\Videos\a.txt;1
+Sauvegardes/PC Travail/2023-04-27/Windows/System32/k.dll;;900;1433152800000000000;Programmes / système;PC Travail - 2023-04-27;copier;;Régénérable\PC Travail - 2023-04-27\Windows\System32\k.dll;1
+Sauvegardes/PC Travail/2023-04-27/projets/site/package.json;;2;1433152800000000000;Code / développement;PC Travail - 2023-04-27;copier;;Projets\PC Travail - 2023-04-27\projets\site\package.json;1
+Sauvegardes/PC Travail/2023-04-27/projets/site/.svn/p.svn-base;;7;1433152800000000000;Code / développement;PC Travail - 2023-04-27;copier;à confirmer;Projets\PC Travail - 2023-04-27\projets\site\.svn\p.svn-base;1
+Sauvegardes/PC Travail/2023-04-27/projets/site/node_modules/x/i.js;;500;1433152800000000000;Code / développement;PC Travail - 2023-04-27;copier;;Régénérable\PC Travail - 2023-04-27\projets\site\node_modules\x\i.js;1
+Sauvegardes/PC Travail/2023-04-27/projets/site/src/app.ts;;40;1433152800000000000;Code / développement;PC Travail - 2023-04-27;copier;;Projets\PC Travail - 2023-04-27\projets\site\src\app.ts;1
+Sauvegardes/PC Travail/2023-04-27/projets/site-api/pom.xml;;3;1433152800000000000;Code / développement;PC Travail - 2023-04-27;copier;;Projets\PC Travail - 2023-04-27\projets\site-api\pom.xml;1
+Sauvegardes/PC Travail/2023-04-27/projets/site-api/src/A.java;;60;1433152800000000000;Code / développement;PC Travail - 2023-04-27;copier;;Projets\PC Travail - 2023-04-27\projets\site-api\src\A.java;1
+Sauvegardes/Photos famille/IMG1.jpg;;3000;1433152800000000000;Photos;Photos famille;copier;;Images\Photos famille\IMG1.jpg;1
+Sauvegardes/Photos famille/2019/IMG2.jpg;;3000;1433152800000000000;Photos;Photos famille;copier;;Images\Photos famille\2019\IMG2.jpg;1

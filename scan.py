@@ -31,7 +31,9 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
-VERSION = "2.1"
+import journal_cmd
+
+VERSION = "2.2"
 
 # --------------------------------------------------------------------------------------
 # Paramètres
@@ -406,6 +408,7 @@ def _noter_erreur(res: Resultat, chemin: str, exc: OSError, nom: str) -> None:
 def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
     """Parcourt `racine` sans rien ouvrir ni écrire. `afficher(texte)` reçoit la progression."""
     racine = normaliser_racine(racine)
+    journal_cmd.proteger(racine)     # le journal de la commande n'est jamais écrit sur ce disque
     res = Resultat(racine=racine, debut=time.time())
     annee_max = _dt.date.today().year + 1
     dossiers = res.dossiers
@@ -443,7 +446,7 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
                     nb_entrees += 1
                     if afficher and nb_entrees % 500 == 0 and horloge() >= prochain_affichage:
                         prochain_affichage = horloge() + INTERVALLE_PROGRESSION
-                        afficher(_ligne_progression(res, chemin))
+                        journal_cmd.progression(afficher, _ligne_progression(res, chemin))
                     nom_min = nom.lower()
                     nom_m = nom_min if nom_min.isascii() else unicodedata.normalize("NFC", nom_min)
                     if nom_m in MARQUEURS and nom_m != "ntuser.dat":
@@ -1326,8 +1329,10 @@ def main(argv=None, entree=input) -> int:
         if choix is None:
             return 1
         racine, sortie, profondeur = choix
+        journal_cmd.proteger(racine)
     else:
         racine = normaliser_racine(args.racine)
+        journal_cmd.proteger(racine)
         sortie = os.path.abspath(args.sortie) if args.sortie else _sortie_defaut()
         profondeur = args.profondeur
         if profondeur < 1:
@@ -1353,4 +1358,4 @@ def main(argv=None, entree=input) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(journal_cmd.executer("scan", main))

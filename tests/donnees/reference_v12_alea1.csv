@@ -1,0 +1,36 @@
+Source;Source exacte (hex);Taille;Modifié (ns);Catégorie;Origine;Décision;Détail;Cible;Fichiers
+a.jpg;;1277;1433152800000000000;Photos;Hors sauvegarde;copier;;Images\Hors sauvegarde\a.jpg;1
+h i.doc;;656;1433152800000000000;Documents;Hors sauvegarde;copier;;Documents\Hors sauvegarde\h i.doc;1
+package.json;;2602;1433152800000000000;Code / développement;Hors sauvegarde;copier;;Projets\Hors sauvegarde\package.json;1
+pagefile.sys;;599;1433152800000000000;Programmes / système;Hors sauvegarde;régénérable;fichier système;;1
+pom.xml;;289;1433152800000000000;Code / développement;Hors sauvegarde;copier;;Projets\Hors sauvegarde\pom.xml;1
+$RECYCLE.BIN;;1655;;;Hors sauvegarde;régénérable;dossier agrégé : Corbeilles et dossiers système de disque;;1
+.git/proj/f.TXT;;1033;1433152800000000000;Documents;.git;copier;;Documents\.git\proj\f.TXT;1
+.git/src/g.ts;;2914;1433152800000000000;Code / développement;.git;copier;;Projets\.git\src\g.ts;1
+2020-01-02/proj/Windows/pom.xml;;445;1433152800000000000;Code / développement;2020-01-02;copier;;Projets\2020-01-02\proj\Windows\pom.xml;1
+2021-03-04/Users/2020-01-02/d.dmp;;2457;1433152800000000000;Programmes / système;2021-03-04;régénérable;fichier système;;1
+Desktop/.idea/$RECYCLE.BIN;;697;;;Desktop;régénérable;dossier agrégé : Corbeilles et dossiers système de disque;;1
+Desktop/Pictures/b.mp4;;68;1433152800000000000;Vidéos;Desktop;copier;;Vidéos\Desktop\Pictures\b.mp4;1
+Local/.git/$RECYCLE.BIN;;121;;;Local;régénérable;dossier agrégé : Corbeilles et dossiers système de disque;;1
+Local/Sauvegardes/moi/moi/a.jpg;;2660;1433152800000000000;Photos;Local;copier;;Images\Local\Sauvegardes\moi\moi\a.jpg;1
+Local/Windows.old/.svn/b.mp4;;1362;1433152800000000000;Vidéos;Local;copier;à confirmer;Documents\Local\Windows.old\.svn\b.mp4;1
+Mes documents/ProgramData/Ma musique/package.json;;2145;1433152800000000000;Code / développement;Mes documents;copier;à confirmer;À confirmer\Mes documents\ProgramData\Ma musique\package.json;1
+Mes documents/Windows;;2045;;;Mes documents;régénérable;dossier agrégé : Windows et programmes d'une copie système;;1
+Photos/Windows/proj/d.dmp;;1461;1433152800000000000;Programmes / système;Photos;régénérable;fichier système;;1
+Pictures/build/Temp/dossier long yyyyyyyyyyyyyyy/d.dmp;;1934;1433152800000000000;Programmes / système;Pictures;régénérable;fichier système;;1
+Program Files;;2519;;;Hors sauvegarde;régénérable;dossier agrégé : Windows et programmes d'une copie système;;2
+Program Files/x/.git/Desktop/pagefile.sys;;820;1433152800000000000;Programmes / système;Hors sauvegarde;régénérable;fichier système;;1
+ProgramData/a.jpg;;817;1433152800000000000;Photos;Hors sauvegarde;copier;à confirmer;À confirmer\Hors sauvegarde\ProgramData\a.jpg;1
+ProgramData/$RECYCLE.BIN;;1102;;;Hors sauvegarde;régénérable;dossier agrégé : Corbeilles et dossiers système de disque;;1
+ProgramData/Ma musique/dossier long yyyyyyyyyyyyyyy/ProgramData/NTUSER.DAT;;945;1433152800000000000;Programmes / système;Hors sauvegarde;copier;à confirmer;À confirmer\Hors sauvegarde\ProgramData\Ma musique\dossier long yyyyyyyyyyyyyyy\ProgramData\NTUSER.DAT;1
+Sauvegardes/Mes documents/Documents/.idea/c.txt;;868;1433152800000000000;Documents;Sauvegardes - Mes documents;copier;à confirmer;Documents\Sauvegardes - Mes documents\Documents\.idea\c.txt;1
+Users/e.js;;155;1433152800000000000;Code / développement;Users;copier;;Projets\Users\e.js;1
+Users/Ma musique/src/h i.doc;;937;1433152800000000000;Documents;Users;copier;;Documents\Users\Ma musique\src\h i.doc;1
+Users/Vacances/Cache/Program Files/pagefile.sys;;229;1433152800000000000;Programmes / système;Users;régénérable;fichier système;;1
+Users/Vacances/Program Files/Mes documents/h i.doc;;118;1433152800000000000;Documents;Users;copier;;Documents\Users\Vacances\Program Files\Mes documents\h i.doc;1
+Users/src/target/pom.xml;;448;1433152800000000000;Code / développement;Users;copier;;Projets\Users\src\target\pom.xml;1
+Windows.old/b.mp4;;2257;1433152800000000000;Vidéos;Hors sauvegarde;copier;;Vidéos\Hors sauvegarde\Windows.old\b.mp4;1
+Windows.old/2021-03-04/.svn/Pictures/c.txt;;653;1433152800000000000;Documents;Windows.old - 2021-03-04;copier;à confirmer;À confirmer\Windows.old - 2021-03-04\.svn\Pictures\c.txt;1
+Windows.old/Photos/Photos/b.mp4;;1797;1433152800000000000;Vidéos;Windows.old - Photos;copier;;Vidéos\Windows.old - Photos\Photos\b.mp4;1
+x/pom.xml;;88;1433152800000000000;Code / développement;x;copier;;Projets\x\pom.xml;1
+x/Sauvegardes/d.dmp;;1940;1433152800000000000;Programmes / système;x;régénérable;fichier système;;1
