@@ -593,11 +593,11 @@ def test_assistant_plan(disque, sortie, tmp_path):
     fichier(disque / "S" / "PC" / "a.doc", 1)
     exc = tmp_path / "exc.txt"
     exc.write_text("# commentaire\nS/PC/rien\n", encoding="utf-8")
-    assert plan.main([], entree=_rep(str(disque), str(sortie), "n", str(exc), "o")) == 0
+    assert plan.main([], entree=_rep(str(disque), str(sortie), "n", str(exc), "", "o")) == 0
     assert any(n.endswith(".csv") for n in os.listdir(sortie))
-    assert plan.main([], entree=_rep(str(disque), str(sortie), "n", "", "n")) == 1
+    assert plan.main([], entree=_rep(str(disque), str(sortie), "n", "", "", "n")) == 1
     assert plan.main([], entree=_rep("")) == 1
-    assert plan.main([], entree=_rep(str(disque), str(sortie), "n", str(tmp_path / "x.txt"))) == 1
+    assert plan.main([], entree=_rep(str(disque), str(sortie), "n", str(tmp_path / "x.txt"), "")) == 1
 
 
 def test_point_d_entree_unique(disque, sortie):
@@ -607,7 +607,7 @@ def test_point_d_entree_unique(disque, sortie):
     assert trisauvegardes.main(["plan", str(disque), "--sortie", str(sortie)]) == 0
     assert trisauvegardes.main([], entree=_rep("q")) == 0
     assert trisauvegardes.main([], entree=_rep("1", str(disque), str(sortie), "2", "o")) == 0
-    assert trisauvegardes.main([], entree=_rep("2", str(disque), str(sortie), "", "", "o")) == 0
+    assert trisauvegardes.main([], entree=_rep("2", str(disque), str(sortie), "", "", "", "o")) == 0
     assert trisauvegardes.main(["inconnu"]) == 1
     noms = os.listdir(sortie)
     assert sum(n.startswith("plan_") and n.endswith(".csv") for n in noms) >= 2

@@ -2,22 +2,35 @@
 
 Remettre de l'ordre dans les « sauvegardes de sauvegardes » : plusieurs copies d'anciens ordinateurs accumulées au fil des années sur des disques externes, parfois les unes dans les autres. But final : une seule sauvegarde, rangée comme un profil Windows (Documents, Images, Vidéos, Téléchargements…).
 
-Le travail se fait par cycles. Étapes disponibles, **toutes en lecture seule sur le disque analysé** :
+Le travail se fait par cycles. Étapes disponibles :
 
-1. **Analyser** (`scan.py`, v2.1) : structure, régénérable, recouvrement entre sauvegardes.
-2. **Préparer le plan de rangement** (`plan.py`, v1.2, cycle 3) : où irait chaque fichier dans une seule sauvegarde rangée comme un profil Windows. **Rien n'est copié, déplacé ni supprimé.**
+1. **Analyser** (`scan.py`, v2.2) : structure, régénérable, recouvrement entre sauvegardes. Lecture seule.
+2. **Préparer le plan de rangement** (`plan.py`, v1.4, cycles 3, 4a et 4b) : où irait chaque fichier dans une seule sauvegarde rangée comme un profil Windows. Lecture seule : **rien n'est copié, déplacé ni supprimé.**
+3. **Copier selon le plan, et le prouver** (`copie.py`, v1.0, cycle 4b) : contrôle à blanc, copie vérifiée vers un autre disque, vérification relue, comparaison de deux copies. La source n'est **qu'ouverte en lecture** ; seule la destination est écrite. Voir « La copie vérifiée ».
 
-La copie vérifiée et le ménage viendront aux cycles suivants. Règle intraitable du projet : **aucune perte définitive d'un document d'origine, aucune régression**. Les photos et vidéos seront aussi traitées par la photothèque (TriPhotos) ; elles sont incluses ici pour le rangement.
+Le ménage du disque d'origine viendra au cycle 4c. Règle intraitable du projet : **aucune perte définitive d'un document d'origine, aucune régression**. Les photos et vidéos seront aussi traitées par la photothèque (TriPhotos) ; elles sont incluses ici pour le rangement.
 
 ## Point d'entrée unique
 
 ```
-python trisauvegardes.py            # assistant : 1. Analyser, 2. Plan de rangement, q. Quitter
-python trisauvegardes.py scan …     # mêmes options que scan.py
-python trisauvegardes.py plan …     # mêmes options que plan.py
+python trisauvegardes.py               # assistant : 1. Analyser, 2. Plan de rangement, 3. Squelette de règles,
+                                       #   4. Contrôler avant copie, 5. Copier, 6. Vérifier, q. Quitter
+python trisauvegardes.py scan …        # mêmes options que scan.py
+python trisauvegardes.py plan …        # mêmes options que plan.py
+python trisauvegardes.py controler …   # = copie.py controler …
+python trisauvegardes.py copier …      # = copie.py copier …
+python trisauvegardes.py verifier …    # = copie.py verifier …
 ```
 
-`scan.py` et `plan.py` restent lançables directement, avec les mêmes options.
+`scan.py`, `plan.py` et `copie.py` restent lançables directement, avec les mêmes options.
+
+### Journal de chaque commande
+Chaque commande lancée en ligne de commande (`trisauvegardes.py`, `scan.py`, `plan.py`, `copie.py`) écrit un journal dans `journaux\` à côté de l'outil, nommé `AAAA-MM-JJ_HHMMSS_<commande>.log` (`journal_cmd.py`). Il contient la commande et la version de Python, **les réponses données aux assistants** (`[saisie] invite → réponse`), la copie horodatée de l'écran (les lignes de progression, marquées comme telles par les outils, n'y figurent qu'à leur dernier état, avec un point d'étape par minute ; toutes les autres lignes, listes d'erreurs comprises, sont gardées), les incidents notés par la copie (échecs de lecture, collisions, mises à l'écart, arrêts, avec leur trace), l'issue (« terminé (code N) », « INTERROMPU (Ctrl+C) », « ERREUR INATTENDUE ») et, pour toute erreur inattendue, **la trace Python complète**. À l'écran, seulement la cause et « Détail dans le journal : … ».
+
+- **Lecture seule du disque analysé** : rien n'est écrit tant que ce n'est pas tranché, et le journal est **désactivé** (« Aucun journal : … ») si `journaux\` se trouve sous un chemin donné sur la ligne de commande, sous la racine analysée ou la source de la copie, ou sous un dossier répondu à un assistant. Dans ce cas, une erreur inattendue affiche sa trace complète à l'écran.
+- **Le journal ne fait jamais échouer une commande** : à la moindre erreur d'écriture (disque plein…), il se désactive et la commande continue.
+- Les 200 derniers journaux sont gardés : seuls les fichiers de `journaux\` nommés comme un journal sont supprimés, rien d'autre.
+- Les journaux contiennent des noms de fichiers : ils restent sur le PC (non versionnés). Pour un souci : coller le journal de la commande.
 
 ## Prérequis
 
@@ -57,6 +70,8 @@ La progression s'affiche toutes les 2 secondes environ. **Ctrl+C** arrête le sc
 Codes de sortie : `0` terminé, `1` refus ou erreur (rien n'a été scanné, ou les rapports n'ont pas pu être écrits), `130` interrompu (rapport partiel écrit).
 
 ## Garanties
+
+Ces garanties sont celles du **scan** et du **plan**. Celles de la copie, qui lit le contenu des fichiers (en local seulement) et écrit sur le disque de destination, sont dans « La copie vérifiée ».
 
 - **Lecture seule stricte.** Le script liste les dossiers et lit la taille et la date de chaque fichier (`os.scandir` + `stat`). Il n'ouvre **aucun** fichier du disque : ni contenu, ni EXIF, ni vignette, ni empreinte de contenu. Un test automatique le vérifie en interdisant toute ouverture sous la racine.
 - **Rien n'est créé ni modifié sur le disque analysé.** Le dossier de sortie est refusé s'il se trouve dessous (liens et jonctions résolus, casse ignorée). Seule réserve, hors de notre contrôle : si le réglage Windows « date de dernier accès » est actif (il est désactivé par défaut), Windows peut mettre à jour cette date sur les dossiers parcourus. Aucun contenu ni aucune date de modification ne change.
@@ -118,7 +133,8 @@ Séparateur `;`, encodage UTF-8 avec BOM (Excel l'ouvre directement). Colonnes :
 
 ```
 python plan.py                                   # assistant
-python plan.py E:\ [--sortie DOSSIER] [--avec-regenerable] [--exceptions FICHIER]
+python plan.py E:\ [--sortie DOSSIER] [--avec-regenerable] [--exceptions FICHIER] [--regles FICHIER]
+python plan.py E:\ --squelette [--sortie DOSSIER] [--profondeur N]
 ```
 
 | Option | Rôle |
@@ -127,10 +143,15 @@ python plan.py E:\ [--sortie DOSSIER] [--avec-regenerable] [--exceptions FICHIER
 | `--sortie DOSSIER` | où écrire le plan (défaut `rapports\` à côté du script). **Refusé s'il est sur le disque analysé** |
 | `--avec-regenerable` | planifie aussi le régénérable « sûr » dans `Régénérable\` (par défaut il n'est pas planifié) |
 | `--exceptions FICHIER` | fichier texte (UTF-8) : un chemin de dossier illisible accepté par ligne, relatif à la racine ; lignes vides et commençant par `#` ignorées ; seule la fin de ligne est retirée (un espace final compte) ; casse, forme Unicode et sens des barres (`\` ou `/`) indifférents. **Refusé s'il est sur le disque analysé** |
+| `--regles FICHIER` | fichier CSV de **règles de rangement** (voir « Les règles de rangement »). **Refusé s'il est sur le disque analysé** |
+| `--squelette` | n'écrit qu'un **squelette de règles** à remplir (passage 1 seul, aucun plan). Ne se combine pas avec `--regles`, `--exceptions` ni `--avec-regenerable` |
+| `--profondeur N` | squelette : profondeur listée sous chaque unité (défaut 5, 0 accepté) ; sans effet sans `--squelette` |
 
-L'assistant pose les mêmes questions, puis rappelle que **le disque est lu deux fois** (durée ≈ 2 × celle du scan).
+L'assistant pose les mêmes questions (racine, sortie, régénérable, exceptions, fichier de règles), puis rappelle que **le disque est lu deux fois** (durée ≈ 2 × celle du scan).
 
-Codes de sortie : `0` plan complet (ou complet avec réserves), `1` refus ou erreur (aucun plan), `2` plan écrit mais **INCOMPLET**, `130` interrompu (passage 1 : aucun plan ; passage 2 : plan INCOMPLET).
+Codes de sortie : `0` plan complet (ou complet avec réserves), `1` refus ou erreur (aucun plan), `2` plan écrit mais **INCOMPLET**, `130` interrompu (passage 1 : aucun plan ; passage 2 : plan INCOMPLET). Avec `--squelette` : `0` squelette écrit, `1` refus ou erreur, `130` interrompu.
+
+Sans argument, l'assistant pose les questions. Une option donnée **sans** le disque à planifier est refusée (code 1), sauf `--squelette` seul, qui lance l'assistant du squelette.
 
 ### Fonctionnement
 1. **Passage 1** : le scan de `scan.py` (dossiers, étiquettes régénérables, unités). **S'il est interrompu, aucun plan n'est produit.**
@@ -174,16 +195,106 @@ Un dossier illisible (au passage 1 ou 2), hors régénérable « sûr », donne 
   | Catégorie | catégorie du fichier |
   | Origine | origine (voir plus haut) |
   | Décision | `copier`, `régénérable`, `non planifié`, `non planifié (accepté)` |
-  | Détail | `à confirmer`, `renommé`, `fichier système`, `dossier agrégé : <catégorie>`, `dossier illisible`, `conflit de cible` |
+  | Détail | `à confirmer`, `renommé`, `fichier système`, `dossier agrégé : <catégorie>`, `dossier illisible`, `conflit de cible`, `conflit entre règles` |
   | Cible | chemin cible relatif (vide si pas de copie) |
   | Fichiers | 1, ou le nombre de fichiers d'une ligne agrégée |
+  | Règle | chemin réel du dossier source de la règle appliquée (toutes les lignes sous une règle, y compris agrégées, fichiers système et dossiers illisibles) ; vide sans règle ou sans `--regles` |
 - `plan_AAAAMMJJ_HHMMSS.md` (ou `…_INCOMPLET.md`) — statut (COMPLET, COMPLET AVEC RÉSERVES, INCOMPLET + raisons), décisions (fichiers, volume, couverture exacte du scan), répartition par type et origine, branches mixtes (catégories secondaires de plus de 1 Go), fichiers renommés, chemins longs, dossiers illisibles et exceptions, écarts entre passages et conflits.
-- **Dernière ligne du CSV : ligne de contrôle** `# FIN DU PLAN`, colonne « Source exacte (hex) » = `FIN` (ce n'est pas de l'hexadécimal : un vrai fichier de ce nom ne peut pas l'imiter) — colonne Décision = statut (`COMPLET`, `COMPLET AVEC RÉSERVES` ou `INCOMPLET`), Taille et Fichiers = totaux du plan, Détail = totaux du scan et version. Le statut voyage ainsi avec le fichier, même renommé ; un CSV sans cette ligne est tronqué et doit être refusé.
+- **Dernière ligne du CSV : ligne de contrôle** `# FIN DU PLAN`, colonne « Source exacte (hex) » = `FIN`, colonne Origine = **identité du disque** (plan.py 1.4, JSON : numéro de série du volume, système de fichiers, chemin de la racine dans le volume, séparateur de chemins ; seulement ces champs, qui ne changent ni avec la lettre du lecteur ni avec la lecture seule : deux plans du même disque restent identiques octet pour octet ; le nom du volume est dans le rapport). La copie refuse un plan sans identité (plan.py ≤ 1.3) ou un autre disque. (ce n'est pas de l'hexadécimal : un vrai fichier de ce nom ne peut pas l'imiter) — colonne Décision = statut (`COMPLET`, `COMPLET AVEC RÉSERVES` ou `INCOMPLET`), Taille et Fichiers = totaux du plan, Détail = totaux du scan, version et, avec `--regles`, nombre de règles et empreinte canonique des règles (indépendante de l'ordre des lignes et de la mise en forme du fichier). 11 champs. Le statut voyage ainsi avec le fichier, même renommé ; un CSV sans cette ligne est tronqué et doit être refusé.
 - Écriture via des fichiers `.partiel` renommés à la fin, **le rapport d'abord, le CSV en dernier** (jamais de CSV sans rapport) ; **jamais d'écrasement** (suffixe `_1`, `_2`… si le nom existe). En cas d'échec d'écriture, aucun fichier n'est laissé ; en cas de Ctrl+C pendant l'écriture, aucun CSV n'est laissé (un rapport seul a pu l'être).
 - Les liens et jonctions non suivis ne sont ni planifiés ni comptés comme fichiers ; leur nombre est rappelé dans le rapport (section 7).
 
+### Les règles de rangement (`--regles`, cycle 4a)
+Sans `--regles`, le plan est celui décrit plus haut (identique à la v1.2 sur les 10 premières colonnes et dans le rapport ; testé contre une référence figée). Avec `--regles`, les dossiers reçoivent la destination choisie par Cyril ; le reste va dans `Non classé\<rangement automatique>`. Le dispositif complet est expliqué dans `docs/RANGEMENT_CIBLE.md` ; le plan du cycle et ses relectures dans `docs/PLAN_regles.md`.
+
+**Format du fichier** : CSV `;`, UTF-8 avec ou sans BOM (« CSV UTF-8 » d'Excel ; un autre encodage est refusé). Première ligne = en-tête, avec exactement une colonne `Source` et une colonne `Destination` (les autres colonnes sont ignorées : volume, remarque…). Les noms de colonnes de l'en-tête sont débarrassés de leurs espaces. Lignes ignorées : entièrement vides, ou dont la Destination est vide ou faite d'espaces (un squelette non rempli). Une ligne dont la Source commence par `#` est un **commentaire seulement si sa Destination est vide** ; avec une Destination, c'est une erreur (pour ne jamais ignorer une règle en silence). Rien d'autre n'est retiré des cellules (un espace dans un chemin compte). Les numéros de ligne cités dans les erreurs sont ceux du fichier (lignes physiques). Attention : Excel peut transformer une cellule purement numérique (`000123` → `123`) ; si un dossier de ce nouveau nom existe, la règle s'appliquerait à lui — à vérifier dans la section 8.
+
+- **Source** : chemin **exact** d'un dossier, relatif à la racine du disque (`\` ou `/`), comparé sans casse et après normalisation Unicode NFC, résolu **composant par composant** dans l'arbre du scan.
+- **Destination** : chemin relatif dont le premier composant est **exactement** `Travail`, `Études`, `Perso` ou `Famille` ; chaque composant doit être un nom Windows valide.
+
+**Sémantique** : une règle donne un **nouveau nom** au dossier source ; un fichier suit la règle de son dossier ou du **plus proche dossier ancêtre** qui en a une (héritage par dossier : la règle de `jobcard` ne capte jamais `jobcard-api`). Cible = `Destination\<chemin du fichier sous le dossier source>`. La décision reste celle du scan : le régénérable « sûr » reste une ligne agrégée non copiée (avec `--avec-regenerable`, il prend la cible de sa règle, à sa place) ; le « à confirmer » est copié avec le détail `à confirmer`. Les destinations peuvent s'imbriquer (`Career` et `Career\Bonita, again !`).
+
+**Erreurs : aucun plan, code 1, toutes listées en une fois.** Sont détectées **avant** le passage 1 (aucune lecture du disque pour une faute de frappe) : les erreurs de format, toutes les destinations, les sources mal formées, les destinations en double et les composants qui ne diffèrent que par la casse. Les erreurs qui dépendent du disque (source absente, ambiguë, régénérable, en double) le sont après, pour toutes les lignes à la fois. Liste : fichier de règles introuvable, illisible, vide, mal encodé ou CSV cassé (guillemet non fermé), séparateur `,`, en-tête sans exactement une colonne `Source` et une `Destination` ; ligne commentée avec une destination ; aucune règle active ; source vide, `.`, `..`, lecteur (`D:\`), séparateur en tête, en fin ou doublé ; source absente (avec le plus long début existant) ou **ambiguë** (deux dossiers qui ne diffèrent que par la casse ou la forme Unicode) ; source régénérable « sûre » ou sous un régénérable « sûr » ; destination mal formée (vide, absolue, lecteur, `.`, `..`, séparateur en trop), hors des quatre premiers niveaux, ou avec un nom invalide (les composants sont normalisés en NFC) ; même source deux fois ; même destination pour deux règles ; deux destinations dont un composant ne diffère que par la casse ou la forme Unicode.
+
+**INCOMPLET** (plan écrit, refusé par la future copie) : une règle qui ne capte **aucune ligne** (par exemple une règle « reste » dont tous les sous-dossiers ont leur propre règle) ; un **conflit entre règles** : un dossier ou un fichier d'une règle tomberait sur la destination d'une autre (ou sur un dossier ancêtre de celle-ci) — jamais de renommage entre deux règles.
+
+**Rapport** : en tête, le nombre de règles, le nom du fichier et l'empreinte ; section 2 regroupée par premier et deuxième niveaux de destination ; section 5 rappelle que 200 unités relatives ≈ 240 avec une racine de 40 caractères ; section 7 liste les conflits entre règles ; **section 8 « Couverture des règles »** : par règle, fichiers et volume copiés et régénérable (« (vide) » si elle ne capte rien), règles imbriquées, et **Non classé** détaillé par origine et premier dossier sous l'ancre.
+
+**Squelette** (`--squelette`, ou menu 3 de `trisauvegardes.py`) : `regles_squelette_AAAAMMJJ_HHMMSS.csv` (jamais écrasé), colonnes `Source;Destination;Volume utile;Fichiers utiles;Indice` (volume et nombre de fichiers hors régénérable) (Destination vide ; l'indice dit unité, profil, dossier de passage, à confirmer, type et origine de la v1.2). Il liste les unités, les profils-ancres, les dossiers de passage et les dossiers jusqu'à `--profondeur` (défaut 5) sous chaque unité ayant au moins 50 Mo utiles ; jamais le régénérable « sûr ». Les dossiers dont le nom ne peut pas s'écrire dans une règle (non encodable, contenant `\` ou `/` sous Linux, ou premier dossier commençant par `#`) sont omis et comptés. Un squelette rempli s'utilise tel quel avec `--regles`.
+
+**Fichier de règles du disque D:** : `regles_D.csv` dans le dossier de travail (non versionné, comme les rapports), construit à partir des chemins exacts du scan selon `docs/RANGEMENT_CIBLE.md` v5 ; les règles « reste » qui n'auraient rien capté en ont été retirées.
+
 ### Invariant de non-perte (testé, et vérifié à chaque exécution)
 La somme de la colonne « Fichiers » est le nombre de fichiers du scan et la somme des tailles est son volume ; seules les décisions `régénérable`, `non planifié` et `non planifié (accepté)` sont sans cible ; aucune cible n'apparaît deux fois (sans casse).
+
+## La copie vérifiée (`copie.py`, cycle 4b)
+
+```
+python copie.py                                                    # assistant
+python copie.py controler PLAN.csv SOURCE [DESTINATION] [--exceptions F]
+python copie.py copier    PLAN.csv SOURCE DESTINATION [--exceptions F] [--joindre F …]
+python copie.py verifier  DESTINATION [--apres-ejection] [--comparer AUTRE] [--exceptions F]
+```
+
+Plan détaillé et relectures : `docs/PLAN_copie.md`. **Lancer depuis PowerShell** avec le Python Windows (python.org) : un Python MSYS ou Cygwin est refusé, et sous bash MSYS2 les accents tapés dans l'assistant peuvent être mal transmis (l'assistant prévient ; relire les chemins du récapitulatif avant de confirmer).
+
+### L'enchaînement
+1. **Mettre la source en lecture seule** (ci-dessous), après le ménage de TriPhotos qui, lui, doit y écrire.
+2. Refaire le scan et le **plan** (plan.py 1.4) sur ce disque.
+3. **`controler`** : contrôle à blanc de chaque fichier source (taille et date comparées au plan, flux NTFS secondaires comptés, place nécessaire calculée bloc par bloc si une destination est donnée). N'écrit rien, sauf son rapport. Peut tourner sans risque sur le vrai disque.
+4. **`copier`** vers un dossier neuf, par exemple `G:\Sauvegarde rangée`. Récapitulatif (volumes avec nom, taille, format et numéro de série ; NOUVEAU dossier ou REPRISE ; place), puis taper `COPIER`. Relancer la même commande autant de fois qu'il faut : elle reprend où elle en était.
+5. **Éjecter** le disque de destination (« Retirer le périphérique en toute sécurité »), le rebrancher, puis **`verifier … --apres-ejection`** : chaque copie est relue et son empreinte comparée à celle de l'original. Statut **COMPLET** (ou **COMPLET AVEC RÉSERVES** s'il y a des exceptions).
+6. **2ᵉ copie** : `copier` du **même plan, depuis la source**, vers un autre disque (H:) — jamais une copie de G: (robocopy) : elle serait refusée. Puis éjection et `verifier`.
+7. **`verifier H:\… --apres-ejection --comparer G:\…`** : les deux destinations doivent avoir la même empreinte pour chaque fichier, et l'autre est recontrôlée (nom exact, taille, date de chaque fichier) → **PROUVÉE** (ou **PROUVÉE AVEC RÉSERVES**). Chaque original aura été lu deux fois.
+
+### Mettre la source en lecture seule (et l'enlever)
+Sans cela, Windows ou l'antivirus pourraient écrire, voire supprimer un fichier jugé suspect, pendant la lecture de centaines de milliers de fichiers. `copier` refuse une source qui n'est pas en lecture seule (option `--accepter-source-inscriptible` réservée aux essais, notée dans le marqueur). Dans une invite **administrateur** :
+
+```
+diskpart
+list volume
+select volume N          (N = le numéro du disque à copier, repéré par sa lettre et sa taille)
+attributes volume set readonly
+exit
+```
+
+Débrancher puis rebrancher le disque ; `copie.py controler` indique alors « lecture seule » pour la source. Pour revenir en arrière (avant le ménage du cycle 4c, ou pour TriPhotos) : même chose avec `attributes volume clear readonly`. Si le drapeau ne remonte pas avec `attributes volume`, essayer `list disk`, `select disk N`, `attributes disk set readonly` (à confirmer lors de l'essai réel).
+
+### Garanties
+- **Source** : seulement ouverte en lecture (`rb`) ; aucun renommage, aucune date, aucune suppression ; rapports et journal jamais écrits dessus. Lecture seule exigée au niveau de Windows.
+- **Destination** : rien n'est jamais écrasé ni supprimé dans l'arbre rangé (renommage sans écrasement : `os.rename` sous Windows, `os.link` + `unlink` ailleurs). Chaque fichier est écrit dans un temporaire à chemin fixe, `_TriSauvegardes\en_cours\copie.partiel`, puis renommé vers sa cible. Les seules suppressions ou remplacements de l'outil portent sur ses propres fichiers de travail dans `_TriSauvegardes\` : ce temporaire, `plan.csv.partiel`, le marqueur `copie.json` (réécrit par `copie.json.tmp`), et la fin abîmée du journal (après en avoir gardé une copie). Une copie fausse ou inattendue est **déplacée** dans `_TriSauvegardes\rejets\`, jamais supprimée (ce ne sont que des copies : les originaux sont sur la source ; ce dossier peut être vidé à la main après un statut PROUVÉE). Un nom qui « répond » sans être exactement le bon (nom court 8.3, casse) est une collision : rien n'est déplacé.
+- **Plan** : refusé s'il est tronqué, INCOMPLET, sans identité du disque ou d'un autre disque (numéro de série, format, racine, séparateur), si ses totaux sont faux, ou si une cible est invalide sous Windows, en double, dans `_TriSauvegardes`, ou est le dossier d'une autre cible.
+- **Contrôle à blanc avant le premier octet** : un fichier absent, changé ou illisible depuis le plan bloque la copie (rien n'est écrit), sauf s'il est accepté nommément par `--exceptions` (il n'est alors pas copié et le ménage n'y touchera jamais).
+- **Preuve** : empreinte BLAKE2b-256 calculée en lisant l'original, comparée à la relecture de la copie (`verifier`). Sans `--apres-ejection`, le statut reste « VÉRIFIÉE (CACHE POSSIBLE) » : le PC a pu relire sa mémoire et non le disque. Toute nouvelle copie invalide la vérification précédente.
+- **Reprise** : journal en ajout seul (`_TriSauvegardes\journal_copie.csv`, la dernière ligne d'un fichier fait foi), vidé toutes les 5 s. Après un arrêt brutal, une copie présente mais non journalisée est **adoptée sous preuve** (source et copie relues, empreintes égales), sinon mise à l'écart puis refaite ; une fin de journal abîmée est copiée à part (`journal_copie_abime_*.csv`) puis retirée.
+- **Erreurs** : une erreur de lecture de la source note le fichier en échec et continue (arrêt après 20 erreurs d'affilée, ou si le disque source ne répond plus) ; toute erreur côté destination (débranchée, pleine, droits) arrête tout proprement, avec un rapport. Mise en veille empêchée pendant la copie et la vérification. Place recontrôlée en route (arrêt sous 1 Go).
+- **Dates** : la date de modification est reposée puis relue ; si le disque la refuse ou la borne (exFAT : 1980-2107), le fichier est noté « date non conservée » (la vraie date reste dans le plan) ; à la vérification, un écart de date seul ne met pas à l'écart une copie au contenu prouvé.
+- **Un seul outil à la fois** sur une destination (verrou du système).
+
+### Statuts et codes de sortie
+| Commande | Code 0 | Code 2 | Code 1 | Code 130 |
+|---|---|---|---|---|
+| `controler` | CONFORME | écarts (la copie sera refusée) | refus | interrompu |
+| `copier` | — | **toujours** : terminée mais pas encore vérifiée, incomplète ou arrêtée (lire le titre du rapport) | refus ou abandon à la confirmation (rien copié dans l'arbre rangé ; au plus le dossier `_TriSauvegardes\` créé) ; erreur système imprévue | interrompue (relancer pour reprendre) |
+| `verifier` | COMPLET, COMPLET AVEC RÉSERVES ; avec `--comparer` : PROUVÉE (AVEC RÉSERVES) | INCOMPLÈTE, VÉRIFIÉE (CACHE POSSIBLE), ARRÊTÉE, NON PROUVÉE | refus | INTERROMPUE, ou COMPARAISON INTERROMPUE (la vérification est gardée) |
+
+Statuts de la vérification dans le marqueur : **EN COURS** (vérification en cours, ou arrêtée brutalement : la relancer), **INTERROMPUE** (Ctrl+C : la relancer), **ARRÊTÉE** (le disque ou le dossier ne répond plus, ou le journal ne peut plus être écrit : régler le problème, relancer), **INCOMPLÈTE** (copies fausses, absentes ou non copiées : relancer `copier`, puis `verifier`), **VÉRIFIÉE (CACHE POSSIBLE)** (refaire après éjection), **COMPLET**, **COMPLET AVEC RÉSERVES**. Toute nouvelle vérification ou copie efface la dernière comparaison (PROUVÉE) : elle est à refaire.
+
+### Ce qui est produit
+- Sur le PC (`rapports\`, refusé sur la source) : `controle_*.md`, `copie_*.md` (bilan, échecs, écarts, liste « ménage interdit », dates non conservées, exceptions sans effet, ce qui n'est pas copié par décision du plan), `non_copie_*.csv`, une copie horodatée du journal, `verification_*.md`.
+- Sur la destination, dans `_TriSauvegardes\` : `copie.json` (marqueur : empreinte du plan, identités des volumes, exceptions, dernière vérification et comparaison ; `copie.json.tmp` le temps de sa réécriture, et repli si le marqueur est abîmé), `plan.csv` (copie du plan, empreinte recontrôlée), `plan.md`, `journal_copie.csv` (et `journal_copie_abime_*.csv` après un arrêt brutal), `verification_*.csv`, `pieces\` (fichiers joints par `--joindre`, une seule fois chacun, par exemple le `dossiers_*.csv` du scan, inventaire des dossiers vides), `rejets\`, `en_cours\`, `verrou`.
+
+### Ce que la copie ne conserve pas
+Les dossiers vides (inventaire : `dossiers_*.csv` du scan, à joindre), les attributs (caché, lecture seule), les droits (ACL), la date de création (notée dans le journal), les flux NTFS secondaires (comptés par `controler`, à décider sur les chiffres), les liens et jonctions (absents du plan). Seuls le contenu et la date de modification sont copiés.
+
+### En cas de souci
+- **Refus « la source a changé »** : refaire le plan ; pour un fichier réellement illisible, l'accepter dans un fichier `--exceptions` (une ligne = un chemin source relatif, comme dans le plan ; casse respectée ; lignes `#` ignorées ; un nom non encodable ne peut pas y figurer). Les exceptions sont gardées dans le marqueur et resservent aux reprises et à la vérification ; pour les retirer, relancer `copier` avec un fichier d'exceptions vide. Une copie présente sans preuve pour un fichier mis en exception est déplacée dans `rejets\`.
+- **Arrêt juste après la création du marqueur, puis plan refait** : la destination est liée à l'ancien plan (« AUTRE plan ») ; choisir un dossier neuf (l'ancien ne contient que `_TriSauvegardes\`).
+- **Journal refusé** (ligne invalide au milieu, ce qui ne devrait jamais arriver) : ne pas le modifier ; le déplacer à côté (le renommer `journal_copie_ecarte.csv`) puis relancer `copier` : chaque copie présente sera relue et adoptée sous preuve.
+- **Destination sur le mauvais disque, ou faute de frappe dans le nom** : le récapitulatif l'affiche avant `COPIER` (« NOUVEAU dossier »). Répondre autre chose que `COPIER` n'écrit rien.
+
+### Exigences posées au futur ménage (cycle 4c)
+PROUVÉE ; un nouveau plan du disque identique octet pour octet au plan copié (même SHA-256) ; ne supprimer que des fichiers d'une ligne `copier`, relus au moment de la suppression avec l'empreinte des journaux ; rien de la liste « ménage interdit » ; mise à l'écart puis 7 jours.
 
 ## Confidentialité
 
@@ -212,15 +323,32 @@ Tests du cycle 3 pour `scan.py` : volume utile des arborescences identiques, mas
 
 `tests/test_plan.py` couvre le plan : rangement nominal (profils, dossiers standard, projets avec node_modules et .svn, copie de Windows, pagefile, dossiers de passage, unités sans profil, hors sauvegarde), unité qui est un profil, profil sous un nom de sauvegarde, racine jamais profil, plusieurs profils et `Windows.old`, profil imbriqué dans Documents, faux profils (site web, `Mes documents` d'XP), catégorie dominante hors régénérable et hiberfil, branches mixtes, `--avec-regenerable`, unité nommée « Hors sauvegarde », collisions d'origines, assainissement des noms (caractères interdits, noms réservés, espace ou point final, `Icon\r`, non encodables, 255 caractères), collisions sans casse, réversibilité de la colonne hexadécimale, chemins longs, noms NFD ; et les erreurs : passage 1 interrompu (aucun plan), fichier ajouté, taille changée, dossier apparu ou disparu entre les passages, dossier illisible puis accepté par exception, régénérable illisible sans double comptage, Ctrl+C au passage 2, sortie sur le disque, aucune ouverture de fichier et aucun changement sur le disque, jamais d'écrasement, plan reproductible, échec d'écriture, codes de sortie, assistant et point d'entrée unique. Ajoutés après les relectures du code : île `Windows.old` dans la corbeille (pas de double comptage, jamais dans `Régénérable\`), charge de 3 000 unités datées, longueur UTF-16, `CONIN$`/`CONOUT$`, conteneur sans unité, profil de test sous un projet, Ctrl+C pendant la publication, origines ne différant que par la casse, exceptions sur le disque refusées et espace final, liens signalés, et **12 arborescences aléatoires** (profils, projets, régénérable, îles, copies système, noms bizarres) avec et sans `--avec-regenerable`. Chaque test lit et vérifie la ligne de contrôle du CSV et l'invariant de non-perte quand il s'applique.
 
+`tests/test_copie.py` couvre la copie (volumes simulés : numéro de série selon le dossier) : identité du disque dans le plan et sa stabilité (lettre, lecture seule, nom), plan sans identité ; copie nominale puis vérification COMPLET avec une **garde** qui fait échouer tout appel modifiant (suppression, renommage, date, droits, création de dossier, ouverture en écriture) sous la source et une photographie de la source avant et après ; vérification sans éjection ; noms Unicode, `Icon
+`, 0 octet, nom non encodable (colonne hex), vrai fichier `x.partiel` ; contrôle à blanc (n'écrit rien, écarts, illisibles, exceptions) ; 16 plans refusés (tronqué, INCOMPLET, totaux, `..`, `:`, point final, nom réservé, `_TriSauvegardes` et son nom court, cible en double sans casse, champs, ligne après le contrôle, en-tête, décision inconnue, hex illisible ou incohérent, entier « +1 », cible dossier d'une autre) ; refus de la source (non lecture seule sauf option, autre disque, autre racine) et de la destination (non vide, dans la source, même volume, FAT, autre plan, clone d'une autre destination, verrou tenu) ; source changée avant copie (rien d'écrit) ; place insuffisante ; confirmation refusée ; interruption puis reprise ; arrêt entre renommage et journal puis adoption ; fichier étranger mis à l'écart ; nom qui répond sans être exact (collision, rien de déplacé) ; dossier à la place d'une cible ; fin de journal abîmée tolérée, en-tête coupé, ligne invalide au milieu refusée ; destination pleine ou journal qui lâche (rapport écrit quand même) ; interruption avant et pendant l'écriture du marqueur ; fichier illisible puis exception acceptée jusqu'à COMPLET AVEC RÉSERVES ; 20 erreurs d'affilée et remise à zéro du compteur par les fichiers déjà copiés ; date refusée ou bornée en silence (pas de boucle) ; vérification : corruption, troncature, absence, surplus, copie illisible, date changée seule, interruption (statut INTERROMPUE), arrêt brutal (statut EN COURS) ; comparaison PROUVÉE, PROUVÉE AVEC RÉSERVES, discordante, autre destination vidée, autre non vérifiée, copie de copie refusée ; copie qui invalide la vérification ; non-écrasement de `renommer_sans_ecraser` et des rejets ; exceptions sensibles à la casse ; Python MSYS refusé ; assistant (saisie coupée) ; menu et commandes. Contrôle par mutation (chaque condition qui protège une décision — refus, mise à l'écart, collision, écart, arrêt — remplacée par « jamais », puis la suite relancée) : **81 mutations sur 89 font échouer au moins un test** ; les 8 survivantes sont des doubles protections (une autre garde attrape le même cas : taille avant empreinte, copie du plan contrôlée deux fois, lien vu par la taille…) ou une course entre deux programmes impossible à provoquer en test. La logique des noms courts 8.3 et de la casse propre à NTFS/exFAT n'est simulée qu'en remplaçant la lecture des noms : elle sera vérifiée lors de l'essai réel sous Windows. Tests ajoutés au 2ᵉ tour : chaque garde de la comparaison, PROUVÉE effacée par une nouvelle vérification ou copie, comparaison interrompue (vérification gardée), destination débranchée en cours (rapport écrit), état étranger dans `_TriSauvegardes`, exceptions reprises du marqueur et retirées par un fichier vide, reprise depuis un autre disque source, copie locale du plan modifiée ou absente, « pas un fichier » et tolérance de date prise dans le marqueur, dates non conservées comptées d'une vérification à l'autre, `rejets\` vidé à la main, destination ou dossier illisible pendant la vérification, journal qui lâche à la vérification, exception dont la copie est présente (mise à l'écart), reprise sans rien à copier sur un disque presque plein, place qui manque en route, pièces jointes sans doublon, marqueur coupé (repli sur le temporaire), source changée entre contrôle et copie ou pendant la lecture, erreur de lecture en cours de fichier, disque source qui disparaît, séparateur et format de la source, plans refusés (négatif, `..`, sans cible, cible trop longue, hex encodable ou incohérent, absolu, plusieurs fichiers sur une ligne « copier », cible hors « copier »), journal d'un autre plan ou sans en-tête, marqueur invalide, source absente ou non identifiée, destination sans parent ou non identifiée, source remplacée par un lien, temporaire tenu par l'antivirus, adoption avec source changée, chemin de destination trop long, copie du plan fausse, volume qui ne répond plus.
+
+`tests/test_journal.py` couvre le journal (22 tests, revu par une relecture hostile) : écran et issue notés sans changer l'affichage, trace complète d'une erreur inattendue (et à l'écran si le journal est désactivé), interruption, `SystemExit`, flux restaurés, progression regroupée et points d'étape, listes d'erreurs numérotées conservées, saisies notées, **aucun journal sur le disque analysé** (scan nominal, scan refusé, profondeur invalide, plan avec règles absentes, contrôle refusé, assistant abandonné, réponse d'assistant), journal présent dès que la racine est connue, panne d'écriture sans échec de la commande, rotation qui ne touche qu'aux journaux, pas de journal imbriqué ni hors commande, et un lancement réel en ligne de commande (refus → chemin du journal à l'écran, cause dans le journal).
+
+`tests/test_regles.py` couvre les règles : identité avec la v1.2 sans règles (CSV, rapport et ligne de contrôle, avec et sans `--avec-regenerable`, plus trois arborescences pseudo-aléatoires ; les références ont été produites par plan.py v1.2 non modifié, md5 `d8dae977b4b5006d756c4610e611b4b3`, et revérifiées avec `verifier_reference_v12.py`), héritage, règles imbriquées, `jobcard`/`jobcard-api`, casse et NFD, Non classé, île `.git`, régénérable en place, fichiers système et dossiers illisibles sous règle, noms à assainir sous une destination, destinations imbriquées, conflits entre règles (dossier, fichier, ancêtre), règle vidée par ses sous-règles, toutes les erreurs listées en une fois, destinations identiques et casse, source ambiguë, formats refusés (cp1252, virgule, en-tête, aucune règle, fichier sur le disque), tolérance Excel, ordre des lignes et empreinte indifférents, aucune ouverture de fichier, 10 jeux de règles aléatoires (invariant), squelette (contenu, profondeur exacte, seuil de 50 Mo, noms omis, jamais d'écrasement à horodatage égal, réutilisable), menu et assistant ; après les relectures : erreurs de destination détectées avant le passage 1, erreurs de source toutes listées, section 2 et ligne de contrôle avec règles, chemin long sous règle, en-tête avec espaces et numéros de ligne physiques, CSV cassé et fichier vide, destination NFD, « à confirmer » sous règle, collision sans casse renommée dans une règle, exceptions avec règles, code 2, options sans racine, squelette sans racine.
+
 ## Contenu du dépôt
 
 | Fichier | Rôle |
 |---|---|
-| `trisauvegardes.py` | point d'entrée unique (assistant, commandes `scan` et `plan`) |
+| `trisauvegardes.py` | point d'entrée unique (assistant, commandes `scan`, `plan`, `controler`, `copier`, `verifier`) |
 | `scan.py` | l'analyse |
 | `plan.py` | le plan de rangement |
-| `tests/test_scan.py`, `tests/test_plan.py` | tests automatisés |
+| `copie.py` | la copie vérifiée (contrôle à blanc, copie, vérification, comparaison) |
+| `journal_cmd.py` | le journal de chaque commande (`journaux\`) |
+| `tests/test_scan.py`, `tests/test_plan.py`, `tests/test_regles.py`, `tests/test_copie.py`, `tests/test_journal.py` | tests automatisés |
+| `tests/reference.py`, `tests/donnees/` | arborescences de référence (une fixe, trois pseudo-aléatoires portables) et sorties figées de la v1.2 (non-régression sans règles) |
+| `tests/verifier_reference_v12.py` | preuve de provenance : régénère les références avec une copie de plan.py v1.2 et les compare (`python tests/verifier_reference_v12.py DOSSIER_V12`) |
+| `.gitattributes` | références de test gardées octet pour octet (pas de conversion de fins de ligne) |
 | `docs/PLAN_scan.md` | plans des cycles 1 et 2 et leurs relectures |
 | `docs/PLAN_rangement.md` | plan du cycle 3 et ses trois relectures |
+| `docs/PROPOSITION_rangement_contexte.md`, `docs/RANGEMENT_CIBLE.md` | rangement par contexte : historique des propositions et version de référence (v5) |
+| `docs/PLAN_regles.md` | plan du cycle 4a (règles) et ses relectures |
+| `docs/PLAN_copie.md` | plan du cycle 4b (copie vérifiée), ses relectures et les décisions |
+| `docs/ESSAI_REEL_copie.md`, `tests/essai_reel_copie.py` | procédure d'essai réel de la copie sur des copies, et le script qui fabrique la source de test piégée (et corrompt une copie d'essai) |
+| `docs/PLAN_photos_disque1To.md` | enchaînement avec la photothèque (TriPhotos) pour le disque de 1 To |
 | `LISEZMOI.md` | ce document |
 | `.gitignore` | liste blanche : seuls le code et la doc sont versionnés |

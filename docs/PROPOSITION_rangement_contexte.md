@@ -1,5 +1,7 @@
 # Proposition — rangement final par contexte (à critiquer avant tout code)
 
+> **Correction du 15/11 :** les liens de parenté cités dans ce document (« enfant », « compagne », « proche ») sont des **suppositions** tirées des noms de dossiers. Cyril ne les a jamais confirmés et ils ne doivent pas être pris pour acquis. La version de référence est `RANGEMENT_CIBLE.md`.
+
 *Version 1, 15 novembre 2026. Aucune ligne de code n'est écrite tant que cette proposition n'est pas validée par Cyril, après critique.*
 
 ## Le besoin

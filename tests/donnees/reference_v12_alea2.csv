@@ -1,0 +1,31 @@
+Source;Source exacte (hex);Taille;Modifié (ns);Catégorie;Origine;Décision;Détail;Cible;Fichiers
+NTUSER.DAT;;2520;1433152800000000000;Programmes / système;Hors sauvegarde;copier;;Logiciels\Hors sauvegarde\NTUSER.DAT;1
+a.jpg;;1484;1433152800000000000;Photos;Hors sauvegarde;copier;;Images\Hors sauvegarde\a.jpg;1
+b.mp4;;1478;1433152800000000000;Vidéos;Hors sauvegarde;copier;;Vidéos\Hors sauvegarde\b.mp4;1
+f.TXT;;2674;1433152800000000000;Documents;Hors sauvegarde;copier;;Documents\Hors sauvegarde\f.TXT;1
+g.ts;;2815;1433152800000000000;Code / développement;Hors sauvegarde;copier;;Projets\Hors sauvegarde\g.ts;1
+h i.doc;;86;1433152800000000000;Documents;Hors sauvegarde;copier;;Documents\Hors sauvegarde\h i.doc;1
+pom.xml;;2423;1433152800000000000;Code / développement;Hors sauvegarde;copier;;Projets\Hors sauvegarde\pom.xml;1
+.idea/pom.xml;;2481;1433152800000000000;Code / développement;Hors sauvegarde;copier;à confirmer;À confirmer\Hors sauvegarde\.idea\pom.xml;1
+2021-03-04/Photos/d.dmp;;660;1433152800000000000;Programmes / système;2021-03-04;régénérable;fichier système;;1
+2021-03-04/x/x/2021-03-04/f.TXT;;2973;1433152800000000000;Documents;2021-03-04;copier;;Documents\2021-03-04\x\x\2021-03-04\f.TXT;1
+Cache/e.js;;2089;1433152800000000000;Code / développement;Cache;copier;;Projets\Cache\e.js;1
+Desktop/f.TXT;;2790;1433152800000000000;Documents;Desktop;copier;;Documents\Desktop\f.TXT;1
+Desktop/build/$RECYCLE.BIN;;923;;;Desktop;régénérable;dossier agrégé : Corbeilles et dossiers système de disque;;1
+Local/e.js;;559;1433152800000000000;Code / développement;Local;copier;;Projets\Local\e.js;1
+Local/moi/d.dmp;;522;1433152800000000000;Programmes / système;Local;régénérable;fichier système;;1
+Mes documents/g.ts;;1611;1433152800000000000;Code / développement;Mes documents;copier;;Projets\Mes documents\g.ts;1
+Photos/Ma musique/src/Desktop/a.jpg;;1491;1433152800000000000;Photos;Photos;copier;;Images\Photos\Ma musique\src\Desktop\a.jpg;1
+Pictures/2020-01-02/Users/Windows/h i.doc;;434;1433152800000000000;Documents;Pictures;copier;;Documents\Pictures\2020-01-02\Users\Windows\h i.doc;1
+Sauvegardes/Vacances/Mes documents/e.js;;673;1433152800000000000;Code / développement;Vacances;copier;;Projets\Vacances\Mes documents\e.js;1
+Users/Vacances/Desktop/target/c.txt;;148;1433152800000000000;Documents;Users;copier;;Documents\Users\Vacances\Desktop\target\c.txt;1
+Windows.old/Ma musique/pagefile.sys;;2151;1433152800000000000;Programmes / système;Windows.old - Ma musique;régénérable;fichier système;;1
+Windows.old/target/g.ts;;96;1433152800000000000;Code / développement;Windows.old - target;copier;;Projets\Windows.old - target\g.ts;1
+Windows.old/target/ProgramData/moi/c.txt;;1331;1433152800000000000;Documents;Windows.old - target;copier;;Documents\Windows.old - target\ProgramData\moi\c.txt;1
+build;;752;;;Hors sauvegarde;régénérable;dossier agrégé : Sorties de compilation (target, build, dist…);;1
+dossier long yyyyyyyyyyyyyyy/moi/pom.xml;;1837;1433152800000000000;Code / développement;dossier long yyyyyyyyyyyyyyy;copier;;Projets\dossier long yyyyyyyyyyyyyyy\moi\pom.xml;1
+proj/.idea/Program Files/dossier long yyyyyyyyyyyyyyy/e.js;;1501;1433152800000000000;Code / développement;proj;copier;à confirmer;À confirmer\proj\.idea\Program Files\dossier long yyyyyyyyyyyyyyy\e.js;1
+src/Été/.idea/.idea/h i.doc;;2065;1433152800000000000;Documents;src;copier;à confirmer;Documents\src\Été\.idea\.idea\h i.doc;1
+target;;1732;;;Hors sauvegarde;régénérable;dossier agrégé : Sorties de compilation (target, build, dist…);;1
+x/dossier long yyyyyyyyyyyyyyy/ProgramData/Sauvegardes/h i.doc;;680;1433152800000000000;Documents;x;copier;;Documents\x\dossier long yyyyyyyyyyyyyyy\ProgramData\Sauvegardes\h i.doc;1
+x/target/dossier long yyyyyyyyyyyyyyy/pom.xml;;2040;1433152800000000000;Code / développement;x;copier;;Projets\x\target\dossier long yyyyyyyyyyyyyyy\pom.xml;1

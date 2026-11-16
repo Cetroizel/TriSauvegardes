@@ -1,0 +1,43 @@
+Source;Source exacte (hex);Taille;Modifié (ns);Catégorie;Origine;Décision;Détail;Cible;Fichiers
+a.jpg;;556;1433152800000000000;Photos;Hors sauvegarde;copier;;Images\Hors sauvegarde\a.jpg;1
+b.mp4;;2456;1433152800000000000;Vidéos;Hors sauvegarde;copier;;Vidéos\Hors sauvegarde\b.mp4;1
+f.TXT;;1414;1433152800000000000;Documents;Hors sauvegarde;copier;;Documents\Hors sauvegarde\f.TXT;1
+g.ts;;87;1433152800000000000;Code / développement;Hors sauvegarde;copier;;Projets\Hors sauvegarde\g.ts;1
+pagefile.sys;;2522;1433152800000000000;Programmes / système;Hors sauvegarde;régénérable;fichier système;;1
+.idea/e.js;;911;1433152800000000000;Code / développement;Hors sauvegarde;copier;à confirmer;À confirmer\Hors sauvegarde\.idea\e.js;1
+.idea/pagefile.sys;;1057;1433152800000000000;Programmes / système;Hors sauvegarde;copier;à confirmer;À confirmer\Hors sauvegarde\.idea\pagefile.sys;1
+.idea/2020-01-02/Users/proj/f.TXT;;1289;1433152800000000000;Documents;Hors sauvegarde;copier;à confirmer;À confirmer\Hors sauvegarde\.idea\2020-01-02\Users\proj\f.TXT;1
+.svn/proj/proj/a.jpg;;1692;1433152800000000000;Photos;Hors sauvegarde;copier;à confirmer;À confirmer\Hors sauvegarde\.svn\proj\proj\a.jpg;1
+2020-01-02/ProgramData/b.mp4;;2411;1433152800000000000;Vidéos;2020-01-02;copier;;Vidéos\2020-01-02\ProgramData\b.mp4;1
+2020-01-02/src/target/Desktop/pom.xml;;29;1433152800000000000;Code / développement;2020-01-02;copier;;Projets\2020-01-02\src\target\Desktop\pom.xml;1
+Cache/Documents/2020-01-02/x/NTUSER.DAT;;2782;1433152800000000000;Programmes / système;Cache - x;copier;;Logiciels\Cache - x\NTUSER.DAT;1
+Cache/Photos/Été/Pictures/f.TXT;;53;1433152800000000000;Documents;Cache;copier;;Documents\Cache\Photos\Été\Pictures\f.TXT;1
+Cache/Vacances/pagefile.sys;;1885;1433152800000000000;Programmes / système;Cache;régénérable;fichier système;;1
+Cache/proj/.svn/src/d.dmp;;1418;1433152800000000000;Programmes / système;Cache;copier;à confirmer;Documents\Cache\proj\.svn\src\d.dmp;1
+Desktop/NTUSER.DAT;;1285;1433152800000000000;Programmes / système;Desktop;copier;;Logiciels\Desktop\NTUSER.DAT;1
+Desktop/Windows/proj/.svn/f.TXT;;1078;1433152800000000000;Documents;Desktop;copier;à confirmer;Documents\Desktop\Windows\proj\.svn\f.TXT;1
+Local/Local/Sauvegardes/NTUSER.DAT;;2764;1433152800000000000;Programmes / système;Local - Sauvegardes;copier;;Logiciels\Local - Sauvegardes\NTUSER.DAT;1
+Local/Program Files/src/.svn/b.mp4;;259;1433152800000000000;Vidéos;Local;copier;à confirmer;Documents\Local\Program Files\src\.svn\b.mp4;1
+Ma musique/c.txt;;327;1433152800000000000;Documents;Ma musique;copier;;Documents\Ma musique\c.txt;1
+Mes documents/$RECYCLE.BIN;;1497;;;Mes documents;régénérable;dossier agrégé : Corbeilles et dossiers système de disque;;1
+Mes documents/ProgramData/Desktop/x/g.ts;;2125;1433152800000000000;Code / développement;Mes documents;copier;;Projets\Mes documents\ProgramData\Desktop\x\g.ts;1
+Program Files;;2154;;;Hors sauvegarde;régénérable;dossier agrégé : Windows et programmes d'une copie système;;2
+Sauvegardes/e.js;;2342;1433152800000000000;Code / développement;Hors sauvegarde;copier;;Projets\Hors sauvegarde\Sauvegardes\e.js;1
+Sauvegardes/Windows.old/Photos/Windows.old/NTUSER.DAT;;1512;1433152800000000000;Programmes / système;Windows.old - Photos - Windows.old;copier;;Logiciels\Windows.old - Photos - Windows.old\NTUSER.DAT;1
+Temp/Desktop/Desktop/pagefile.sys;;2942;1433152800000000000;Programmes / système;Temp;régénérable;fichier système;;1
+Temp/target/a.jpg;;143;1433152800000000000;Photos;Temp;copier;;Images\Temp\target\a.jpg;1
+Vacances/2021-03-04/proj/f.TXT;;951;1433152800000000000;Documents;Vacances;copier;;Documents\Vacances\2021-03-04\proj\f.TXT;1
+Vacances/Local/src/Mes documents/g.ts;;2950;1433152800000000000;Code / développement;Vacances;copier;;Projets\Vacances\Local\src\Mes documents\g.ts;1
+Vacances/Users/Pictures/.git/f.TXT;;175;1433152800000000000;Documents;Vacances;copier;;Documents\Vacances\Users\Pictures\.git\f.TXT;1
+Windows;;2449;;;Hors sauvegarde;régénérable;dossier agrégé : Windows et programmes d'une copie système;;2
+Windows/Sauvegardes/Windows.old/src/NTUSER.DAT;;2629;1433152800000000000;Programmes / système;Hors sauvegarde;copier;;Logiciels\Hors sauvegarde\Windows\Sauvegardes\Windows.old\src\NTUSER.DAT;1
+build/.idea/Vacances/Local/a.jpg;;2331;1433152800000000000;Photos;build;copier;à confirmer;À confirmer\build\.idea\Vacances\Local\a.jpg;1
+build/ProgramData/Windows/h i.doc;;1926;1433152800000000000;Documents;build;copier;;Documents\build\ProgramData\Windows\h i.doc;1
+build/x/pom.xml;;2427;1433152800000000000;Code / développement;build;copier;;Projets\build\x\pom.xml;1
+moi/pom.xml;;1749;1433152800000000000;Code / développement;moi;copier;;Projets\moi\pom.xml;1
+moi/src/d.dmp;;2436;1433152800000000000;Programmes / système;moi;régénérable;fichier système;;1
+moi/src/f.TXT;;2749;1433152800000000000;Documents;moi;copier;;Documents\moi\src\f.TXT;1
+src/dossier long yyyyyyyyyyyyyyy/a.jpg;;2414;1433152800000000000;Photos;src;copier;;Images\src\dossier long yyyyyyyyyyyyyyy\a.jpg;1
+target/Sauvegardes/c.txt;;2777;1433152800000000000;Documents;target;copier;;Documents\target\Sauvegardes\c.txt;1
+Été/$RECYCLE.BIN;;621;;;Été;régénérable;dossier agrégé : Corbeilles et dossiers système de disque;;1
+Été/AppData/2021-03-04/b.mp4;;1681;1433152800000000000;Vidéos;Été;copier;à confirmer;À confirmer\Été\AppData\2021-03-04\b.mp4;1

@@ -11,7 +11,7 @@
 6. **Chaque copie d'un projet reste entière**, dans `<Projet>\<date ou origine>\`, de façon symétrique : la dernière version est simplement la date la plus récente. Aucune extraction de sous-projet, aucun workspace découpé.
 7. **Chaque poste reste entier** dans `Travail\<employeur>\Poste\<date>\`, AppData compris (marqué « à confirmer »). Seuls en sortent les dossiers qui ont leur propre règle.
 8. **`Documents\Perso` d'un PC de travail va par défaut dans `Perso\À trier\<origine>\`.** Les sous-dossiers qui ont leur propre règle en sortent : photos, administratif, ou le `Template\jobcard` qui retourne au travail.
-9. **Toute collision entre règles** (deux règles vers la même destination, sans casse) **ou règle vide rend le plan INCOMPLET.** Le renommage `~empreinte` ne sert qu'à l'intérieur d'une règle.
+9. **Deux règles vers la même destination (sans casse) : erreur, aucun plan.** **Règle vide ou contenu d'une règle qui tomberait dans une autre : plan INCOMPLET.** *(Précisé au cycle 4a.)* Le renommage `~empreinte` ne sert qu'à l'intérieur d'une règle.
 10. **Copie 1 → 1 avec empreintes**, sans aucune fusion. L'index de provenance, c'est le plan plus les empreintes. Doublons, historique git, outils et ménage viennent **après** la copie vérifiée, sur rapport et décision.
 
 ## Tableau de correspondance (chemins relatifs à la racine du disque D:)
@@ -25,7 +25,7 @@
 | `Projets\Iveco-CNH (DJC, TIDB)\PC FT - copie jobcard\` | `Sauvegardes\PC FT\ECMO0250\Documents\Perso\Template` |
 | `Projets\Iveco-CNH (DJC, TIDB)\Suivi DJC\` | `Sauvegardes\PC Capgemini\2023-04-27\Users\cmoulian\OneDrive - Capgemini\DJC Tracking Activity` |
 | `Projets\Léon Grosse - Bonita\` | `…\2020-10-20\Documents\Capgemini\Projets\Bordeaux\LeonGrosse` |
-| `Projets\Bonita, again !\` | `…\Projets\Bayonne\Bonita, again !` |
+| `Career\Bonita, again !\` | `…\Projets\Bayonne\Bonita, again !` (2 fichiers : `CV_Propale_CMN.pptx`, `CV_Propale_Example.pptx` : des CV pour une proposition commerciale, pas un projet) |
 | `Projets\Ange Gardien\` | `…\Projets\Bordeaux\AngeGardien` |
 | `Projets\Ange Gardien - dépôt git\` | `Sauvegardes\PC Capgemini\2020-10-20\AngeGardien-git` |
 | `Projets\Pappis\` | `…\Projets\Bordeaux\Pappis` |
@@ -58,7 +58,7 @@
 | `Téléphones\Honor Play\` | `Sauvegardes\Téléphones\Cyril - Honor Play` (sauvegardes de téléphone : photos et autres fichiers) |
 | `Photos et vidéos\Travaux jardin\` | `Sauvegardes\Travaux jardin` |
 | `Photos et vidéos\Cartes SD\` | `Sauvegardes\Cartes SD` (GoPro, Nintendo, photos de mariage), sauf les clés USB |
-| `Photos et vidéos\<enfant>\` | `Sauvegardes\Photos <enfant>` **entier**, sous-dossiers d'appareils compris : une collection constituée prime sur l'appareil |
+| `Photos et vidéos\Photos Choupie\` | `Sauvegardes\Photos Choupie` **entier**, sous-dossiers d'appareils compris : une collection constituée prime sur l'appareil |
 | `Photos et vidéos\Travaux aménagements\` | `…\2020-10-20\Documents\Perso\travaux aménagements` |
 | `Photos et vidéos\GoPro ski 2013\` | `…\2022-09-26\Users\cmoulian\Documents\Perso\Sauvegarde gopro ski …` |
 | `Projets vidéo\2020\`, `Projets vidéo\2022\` | les deux dossiers « Projets vidéo », **s'ils sont encore sur D:** (sinon retirer les règles et refaire le scan) |
@@ -71,9 +71,9 @@
 | Destination | Source |
 |---|---|
 | `<proche du PC>\` | `Sauvegardes\PC <proche>` entier (profil conservé, AppData compris) |
-| `<compagne>\Téléphone Redmi Note 10 Pro\` | `Sauvegardes\Téléphones\<compagne> - Redmi Note 10 Pro` |
-| `<compagne>\Téléphone (sauvegarde 2023)\` | `…\2023-04-27\Users\cmoulian\Documents\Perso\Save …` |
-| `<compagne>\Clés USB\USB 1\`, `…\USB 2\`, `…\Clé ikea\` | `Sauvegardes\Cartes SD\USB …`, `…\USB … 2`, `…\2022-09-26\…\Documents\clef usb ikea …` |
+| `<personne à nommer par Cyril>\Téléphone Redmi Note 10 Pro\` | `Sauvegardes\Téléphones\<prénom> - Redmi Note 10 Pro` |
+| `<personne à nommer par Cyril>\Téléphone (sauvegarde 2023)\` | `…\2023-04-27\Users\cmoulian\Documents\Perso\Save …` |
+| `<personne à nommer par Cyril>\Clés USB\USB 1\`, `…\USB 2\`, `…\Clé ikea\` | `Sauvegardes\Cartes SD\USB …`, `…\USB … 2`, `…\2022-09-26\…\Documents\clef usb ikea …` |
 
 ### Non copié
 Le régénérable « sûr » du scan (205,8 Go), comme aujourd'hui. **Les outils sont copiés** (dans leur Poste ou leur projet). On ne décidera de les écarter qu'au ménage, outil par outil.
@@ -82,7 +82,7 @@ Le régénérable « sûr » du scan (205,8 Go), comme aujourd'hui. **Les outils
 - `plan.py --regles FICHIER` ; le fichier est refusé s'il est sur le disque analysé. **Sans cette option, la sortie v1.2 est identique à l'octet** (test de référence).
 - Repli pour les fichiers sans règle : `Non classé\<cible actuelle>`. Le rangement automatique est gardé.
 - **Erreurs, sans plan (code 1)** : source en double, source absente, destination hors des premiers niveaux autorisés, destination modifiée par l'assainissement des noms, règle sur ou sous du régénérable sûr.
-- **INCOMPLET** : règle qui ne capte aucun fichier, collision entre règles.
+- **INCOMPLET** : règle qui ne capte aucun fichier, contenu d'une règle qui tomberait dans la destination d'une autre. (Deux destinations identiques : erreur, aucun plan.)
 - **Traçabilité** : colonne « Règle » dans le CSV ; empreinte du fichier de règles dans la ligne de contrôle et dans le rapport.
 - **Rapport de couverture** : pour chaque règle, fichiers et volume ; « Non classé » par branche ; règles imbriquées ; chemins de plus de 240 caractères, racine cible comprise.
 - **Tests indispensables** :
@@ -106,17 +106,17 @@ Le régénérable « sûr » du scan (205,8 Go), comme aujourd'hui. **Les outils
 5. Outils et ménage de D:, en dernier, avec mise à l'écart de 7 jours.
 
 ## Décisions proposées sur les questions ouvertes (à valider par Cyril)
-1. Photos de l'enfant prises avec le téléphone de la compagne : **Perso** (la collection reste entière).
-2. `Bonita, again !` : **à part**.
-3. G2A : on ne tranche pas ; `poleemploi` est rangé **entier** sous `Programisto\Mission France Travail\`.
-4. Profils annexes : **dans leur Poste daté**.
-5. Bulletins et coffre mypeopledoc : **`Perso\Administratif\<employeur>`** ; le reste de l'administratif de l'employeur reste chez l'employeur.
+1. `Photos Choupie\Telephone <prénom>\…` : rangé avec le reste de `Photos Choupie` (la collection reste entière). **Correction** : le lien de parenté (« enfant », « compagne ») était une **supposition** tirée des noms de dossiers, jamais confirmée ; il est retiré. Cyril nommera lui-même les personnes de Famille.
+2. `Bonita, again !` : **2 CV de proposition commerciale** → `Travail\Capgemini\Career\` (à valider).
+3. G2A : `poleemploi` est rangé **entier** sous `Programisto\Mission France Travail\` (validé par Cyril).
+4. Profils annexes : **dans leur Poste daté** (Administrateur : 0,2 et 0,3 Go, surtout de l'AppData ; Default, Public, iC3Adapter : quelques Mo). Candidats au ménage plus tard ; Cyril : « des choses que je pourrais supprimer ».
+5. Bulletins et coffre mypeopledoc : **`Perso\Administratif\<employeur>`** (validé par Cyril).
 
 ## Corrections apportées par l'avis hostile (v4 → v5)
 | N° | Problème | Correction |
 |---|---|---|
 | B1 | sémantique des règles ambiguë | la destination est le nouveau nom du dossier source |
-| B2 | plusieurs sources vers une destination | une règle = une destination unique, collision = INCOMPLET |
+| B2 | plusieurs sources vers une destination | une règle = une destination unique ; destinations identiques = erreur, contenu mêlé = INCOMPLET |
 | B3 | fusion par empreinte qui viderait les copies datées | aucune fusion à la copie |
 | B4 | outils écartés = voie de perte | outils copiés, écartés plus tard au ménage |
 | B5 | extraction de jobcard qui casse les workspaces | aucune extraction, copies entières (d'où le dossier client unique Iveco-CNH) |

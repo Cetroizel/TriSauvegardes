@@ -1,0 +1,2 @@
+# Références de test : gardées octet pour octet (pas de conversion des fins de ligne).
+tests/donnees/* -text
