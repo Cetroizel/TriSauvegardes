@@ -5,10 +5,14 @@ Utilisation :
     python scan.py                      # assistant pas à pas
     python scan.py E:\\ [--sortie DOSSIER] [--profondeur N] [--oui]
 
+Sorties : rapport (scan_*.md), tableau des dossiers (dossiers_*.csv) et inventaire de tous les
+fichiers (fichiers_*.csv.gz, pour comparer.py).
+
 Garanties :
 - aucun fichier du disque scanné n'est ouvert : seulement la liste des dossiers et les
   informations de taille et de date (os.scandir + stat) ;
-- rien n'est écrit sur le disque scanné (sortie refusée si elle est dedans) ;
+- rien n'est écrit sur le disque scanné (sortie refusée si elle est dedans), inventaire et
+  fichiers temporaires compris ;
 - liens, jonctions et dossiers « points d'analyse » ne sont pas suivis ;
 - les rapports ne sont jamais écrasés.
 
@@ -20,20 +24,24 @@ import argparse
 import array
 import csv
 import datetime as _dt
+import gzip
 import hashlib
 import heapq
 import io
+import json
 import os
 import re
+import signal
 import stat as _stat
 import sys
 import time
 import unicodedata
+import zlib
 from dataclasses import dataclass, field
 
 import journal_cmd
 
-VERSION = "2.2"
+VERSION = "2.3"
 
 # --------------------------------------------------------------------------------------
 # Paramètres
@@ -147,6 +155,7 @@ R_SVN = "Métadonnées SVN (.svn)"
 R_IDE = "Réglages d'IDE (.idea, .vscode, .metadata…)"
 R_APPDATA = "Reste des AppData"
 R_PROGRAMDATA = "ProgramData d'une copie système"
+R_JEUX = "Jeux installés"
 
 NOMS_REGEN_SURS = {
     "node_modules": R_NODE, "bower_components": R_NODE,
@@ -173,6 +182,17 @@ FICHIERS_REGEN = {"pagefile.sys", "hiberfil.sys", "swapfile.sys"}
 EXT_FICHIERS_REGEN = {"dmp"}
 # Jamais régénérables, quel que soit le contexte (l'étiquette héritée s'arrête là).
 NOMS_JAMAIS_REGEN = {".git", "windows.old"}
+# Jeux installés (« à confirmer ») : nom exact du dossier (minuscules, NFC). Décision du 18-19/11 :
+# ces jeux se réinstallent ; les jeux gardés (jeuGameJam2017, Jeux GameCube…) ne sont pas listés.
+NOMS_JEUX = {"steamlibrary", "steamapps", "battle.net", "riot games", "league of legends",
+             "galaxyclient", "total_war_arena", "osu!", "ubisoft game launcher", "edlaunch"}
+# Noms trop banals seuls : il faut en plus un sous-dossier caractéristique.
+NOMS_JEUX_SOUS_DOSSIER = {"steam": ("steamapps",), "frontier": ("edlaunch", "elite dangerous")}
+
+# Conteneurs reconnus par leur nom (comparés en minuscules, NFC, sans accents) : rangements faits
+# à la main sur le MyBook, et dossier de sauvegarde WD SmartWare.
+NOMS_CONTENEURS = {"trie", "a trier"}
+SUFFIXE_CONTENEUR = ".swstor"
 
 RE_DATE_NOM = re.compile(r"(?<!\d)(19[89]\d|20[0-4]\d)[-_. ]?(0[1-9]|1[0-2])([-_. ]?([0-2]\d|3[01]))?(?!\d)")
 NOMS_OUTIL_SAUVEGARDE = {"windowsimagebackup": "Image système Windows",
@@ -352,6 +372,9 @@ class Resultat:
     dos: array.array = field(default_factory=lambda: array.array("I"))
     unites: list = field(default_factory=list)          # [Unite]
     couples: list = field(default_factory=list)         # [(i, j, volume commun)]
+    unite_de: list = field(default_factory=list)        # numéro d'unité de chaque dossier, -1 si aucune
+    nb_brut: int = 0                                    # lignes écrites dans l'inventaire brut
+    erreur_brut: str = ""                               # écriture de l'inventaire brut abandonnée
 
     def chemin(self, idx: int) -> str:
         morceaux = []
@@ -392,6 +415,20 @@ def classer_entree(entree) -> tuple[str, os.stat_result]:
     return AUTRE, st  # périphériques, tubes… (n'existent pas sur un disque Windows)
 
 
+def sans_accents(nom: str) -> str:
+    """Minuscules, sans accents ni signes combinants (« À trier » -> « a trier »)."""
+    nfd = unicodedata.normalize("NFD", nom.lower())
+    return "".join(c for c in nfd if not unicodedata.combining(c))
+
+
+def cle_fichier(nom: str, taille: int) -> int:
+    """Clé déterministe d'un fichier pour les comparaisons entre disques : nom en minuscules et en
+    NFC, plus la taille, condensés sur 64 bits (BLAKE2b). Le contenu n'est jamais lu."""
+    nom = unicodedata.normalize("NFC", sur(nom).lower())
+    h = hashlib.blake2b(nom.encode("utf-8") + b"\0" + str(taille).encode(), digest_size=8)
+    return int.from_bytes(h.digest(), "big")
+
+
 def nom_marqueur(nom: str) -> str:
     """Forme de comparaison des marqueurs : minuscules, Unicode NFC (noms venus d'un Mac)."""
     nom = nom.lower()
@@ -405,8 +442,13 @@ def _noter_erreur(res: Resultat, chemin: str, exc: OSError, nom: str) -> None:
         res.erreurs.append((chemin, genre, sur(str(getattr(exc, "strerror", None) or exc))))
 
 
-def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
-    """Parcourt `racine` sans rien ouvrir ni écrire. `afficher(texte)` reçoit la progression."""
+def scanner(racine: str, afficher=None, horloge=time.monotonic, brut=None) -> Resultat:
+    """Parcourt `racine` sans rien ouvrir ni écrire. `afficher(texte)` reçoit la progression.
+
+    `brut` (facultatif) : un csv.writer qui reçoit une ligne par fichier (n° du dossier, nom,
+    taille, date en ns, catégorie, fichier système isolé 0/1), pour l'inventaire. Il écrit sur le
+    PC, jamais sur le disque scanné. Avec `brut`, Ctrl+C est différé au prochain fichier : une
+    ligne n'est jamais coupée en deux dans le fichier compressé."""
     racine = normaliser_racine(racine)
     journal_cmd.proteger(racine)     # le journal de la commande n'est jamais écrit sur ce disque
     res = Resultat(racine=racine, debut=time.time())
@@ -419,6 +461,20 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
 
     def chemin_systeme(idx: int) -> str:
         return chemin_long(res.chemin(idx))
+
+    arret = [False]
+    ancien_gestionnaire = None
+
+    def demander_arret(*_):
+        if arret[0]:          # 2e Ctrl+C : arrêt immédiat (l'inventaire pourra être refusé)
+            raise KeyboardInterrupt
+        arret[0] = True
+
+    if brut is not None:
+        try:
+            ancien_gestionnaire = signal.signal(signal.SIGINT, demander_arret)
+        except (ValueError, OSError):  # pas dans le fil principal : Ctrl+C reste immédiat
+            ancien_gestionnaire = None
 
     try:
         while a_faire:
@@ -442,6 +498,8 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
                         d.incomplet = d.erreur_propre = True
                         _noter_erreur(res, sur(chemin), exc, d.nom)
                         break
+                    if arret[0]:
+                        raise KeyboardInterrupt
                     nom = entree.name
                     nb_entrees += 1
                     if afficher and nb_entrees % 500 == 0 and horloge() >= prochain_affichage:
@@ -510,7 +568,15 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
                         heapq.heapreplace(res.gros_fichiers, (taille, sur(os.path.join(chemin, nom))))
                     if ext in EXT_SAUVEGARDE:
                         res.fichiers_sauvegarde.append((sur(os.path.join(chemin, nom)), taille))
-                    if nom_min in FICHIERS_REGEN or ext in EXT_FICHIERS_REGEN:
+                    fic_regen = nom_min in FICHIERS_REGEN or ext in EXT_FICHIERS_REGEN
+                    if brut is not None:
+                        try:
+                            brut.writerow((idx, sur(nom), taille, st.st_mtime_ns, cat, int(fic_regen)))
+                            res.nb_brut += 1
+                        except OSError as exc:  # PC plein… : le scan continue, sans inventaire
+                            res.erreur_brut = sur(str(exc))
+                            brut = None
+                    if fic_regen:
                         d.regen_fic_nb += 1
                         d.regen_fic_vol += taille
                     elif taille > 0:
@@ -526,6 +592,9 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
             d.signature = h.digest()
     except KeyboardInterrupt:
         res.interrompu = True
+    finally:
+        if ancien_gestionnaire is not None:
+            signal.signal(signal.SIGINT, ancien_gestionnaire)
 
     _consolider(res)
     etiqueter_regenerable(res)
@@ -533,7 +602,7 @@ def scanner(racine: str, afficher=None, horloge=time.monotonic) -> Resultat:
         analyser_fichiers(res)
     except KeyboardInterrupt:  # Ctrl+C pendant l'analyse : le rapport est écrit sans elle
         res.interrompu = True
-        res.unites, res.couples = [], []
+        res.unites, res.couples, res.unite_de = [], [], []
     res.fin = time.time()
     return res
 
@@ -655,6 +724,13 @@ def _regle_regen(res: Resultat, d: Dossier, sous_appdata: bool) -> tuple[str, st
             return R_PROGRAMDATA, A_CONFIRMER
     if sous_appdata and (nom in NOMS_CACHE_APPLI or (nom == "temp" and parent.nom.lower() == "local")):
         return R_CACHE_APPLI, SUR
+    nom_n = nom_marqueur(d.nom)
+    if nom_n in NOMS_JEUX:
+        return R_JEUX, A_CONFIRMER
+    if nom_n in NOMS_JEUX_SOUS_DOSSIER:
+        attendus = NOMS_JEUX_SOUS_DOSSIER[nom_n]
+        if any(nom_marqueur(res.dossiers[e].nom).startswith(attendus) for e in d.enfants):
+            return R_JEUX, A_CONFIRMER
     if nom == ".svn":
         return R_SVN, A_CONFIRMER
     if nom in NOMS_IDE:
@@ -706,6 +782,13 @@ def _est_conteneur(res: Resultat, idx: int) -> bool:
         return False
     if RE_NOM_EVOCATEUR.search(d.nom):
         return True
+    nom = sans_accents(d.nom)
+    if nom in NOMS_CONTENEURS or nom.endswith(SUFFIXE_CONTENEUR):
+        return True
+    # Le dossier qui porte un « Trié » ou un « A trier » est la racine d'un rangement fait à la
+    # main (par exemple WD SmartWare.swstor\<nom du PC>\Trié) : on descend jusqu'à eux.
+    if any(sans_accents(res.dossiers[e].nom) in NOMS_CONTENEURS for e in d.enfants):
+        return True
     dates = sum(1 for e in d.enfants if RE_DATE_NOM.search(res.dossiers[e].nom))
     return dates >= 2
 
@@ -740,6 +823,7 @@ def analyser_fichiers(res: Resultat) -> None:
         elif d.parent is not None:
             unite_de[i] = unite_de[d.parent]
     res.unites = [Unite(u) for u in unites]
+    res.unite_de = unite_de
 
     # 1er passage : nombre d'exemplaires utiles par clé.
     compte: dict[int, int] = {}
@@ -1156,7 +1240,8 @@ def _arbre(res: Resultat, idx: int, prefixe: str, profondeur: int, w, est_racine
     if lignes[0] > LIGNES_ARBRE_MAX:
         return
     d = res.dossiers[idx]
-    nom = sur(res.racine if est_racine else d.nom) + ("  [incomplet]" if d.incomplet else "")
+    nom = sur(res.racine if est_racine else d.nom) + {"oui": "  [incomplet]", "hérité": "  [incomplet : sous-dossier]",
+                                                      "": ""}[incomplet(d)]
     if d.regen_niveau == SUR and (d.parent is None or res.dossiers[d.parent].regen_niveau != SUR):
         nom += "  [régénérable]"
     elif d.regen_niveau == A_CONFIRMER and (d.parent is None or res.dossiers[d.parent].regen != d.regen):
@@ -1190,8 +1275,16 @@ def lignes_csv(res: Resultat):
         b = _dt.datetime.fromtimestamp(d.date_max).year if d.date_max is not None else ""
         yield [neutraliser_cellule(_rel(res, idx)), d.profondeur, d.nb_fichiers, d.volume,
                d.sous_fichiers, d.sous_volume, d.sous_dossiers, a, b, categorie_dominante(d),
-               "oui" if d.incomplet else "",
+               incomplet(d),
                f"{d.regen_niveau} : {d.regen}" if d.regen else ""]
+
+
+def incomplet(d: Dossier) -> str:
+    """« oui » : le dossier lui-même n'a pas pu être lu entièrement ; « hérité » : il n'est
+    incomplet qu'à cause d'un sous-dossier ; vide : complet."""
+    if d.erreur_propre or not d.liste:
+        return "oui"
+    return "hérité" if d.incomplet else ""
 
 
 def _ecrire_sans_ecraser(dossier: str, base: str, ext: str, ecrire) -> str:
@@ -1240,6 +1333,159 @@ def ecrire_rapports(res: Resultat, sortie: str, profondeur: int) -> tuple[str, s
     md = _ecrire_sans_ecraser(sortie, f"scan_{horo}", ".md", ecrire_md)
     cs = _ecrire_sans_ecraser(sortie, f"dossiers_{horo}", ".csv", ecrire_csv)
     return md, cs
+
+
+# --------------------------------------------------------------------------------------
+# Inventaire de tous les fichiers (fichiers_*.csv.gz)
+# --------------------------------------------------------------------------------------
+
+ENTETE_INVENTAIRE = ["Dossier", "Nom", "Taille", "Modifié (ns)", "Catégorie", "Régénérable", "Unité"]
+LIGNE_FIN_INVENTAIRE = "# FIN DE L'INVENTAIRE"
+FORMAT_INVENTAIRE = 1
+STATUT_COMPLET, STATUT_INTERROMPU = "COMPLET", "INTERROMPU"
+PREFIXE_AVEC_ERREURS = "AVEC ERREURS"
+
+
+class _FichierBrut:
+    """Texte UTF-8 compressé écrit dans un fichier créé en exclusivité ; close() ferme tout,
+    dans l'ordre, même en cas d'erreur (le fichier est ensuite supprimable sous Windows)."""
+
+    def __init__(self, chemin: str):
+        self.binaire = open(chemin, "xb")
+        try:
+            self.gz = gzip.GzipFile(fileobj=self.binaire, mode="wb", compresslevel=1)
+            self.texte = io.TextIOWrapper(self.gz, encoding="utf-8", newline="")
+        except BaseException:
+            self.binaire.close()
+            raise
+
+    def write(self, s: str) -> int:
+        return self.texte.write(s)
+
+    def close(self) -> None:
+        try:
+            try:
+                self.texte.close()
+            finally:
+                self.gz.close()
+        finally:
+            self.binaire.close()
+
+
+def ouvrir_brut(sortie: str):
+    """Fichier temporaire de l'inventaire brut, dans le dossier de sortie (sur le PC).
+    Renvoie (chemin, fichier, csv.writer)."""
+    os.makedirs(sortie, exist_ok=True)
+    n = 0
+    while True:
+        chemin = os.path.join(sortie, f"fichiers_{os.getpid()}_{n}.brut.partiel")
+        try:
+            brut = _FichierBrut(chemin)
+            break
+        except FileExistsError:
+            n += 1
+        except BaseException:
+            _supprimer(chemin)
+            raise
+    return chemin, brut, csv.writer(brut, delimiter=";")
+
+
+def _supprimer(chemin: str | None) -> None:
+    if chemin:
+        try:
+            os.remove(chemin)
+        except OSError:
+            pass
+
+
+def dossiers_illisibles(res: Resultat) -> list[int]:
+    """Dossiers qui n'ont pas pu être lus entièrement, hors refus attendus des dossiers système
+    (System Volume Information, $RECYCLE.BIN…), toujours refusés sans que rien ne manque."""
+    return [i for i, d in enumerate(res.dossiers)
+            if (d.erreur_propre or not d.liste) and d.nom.lower() not in DOSSIERS_SYSTEME_REFUS_ATTENDU
+            and not (res.interrompu and not d.liste)]
+
+
+def statut_inventaire(res: Resultat) -> str:
+    if res.interrompu:
+        return STATUT_INTERROMPU
+    n = len(dossiers_illisibles(res))
+    return f"{PREFIXE_AVEC_ERREURS} ({n} dossiers illisibles)" if n else STATUT_COMPLET
+
+
+def _rel_inventaire(res: Resultat, idx: int) -> str:
+    """Chemin d'un dossier relatif à la racine, séparateur « \\ » quel que soit le système."""
+    morceaux = []
+    while idx is not None:
+        d = res.dossiers[idx]
+        if d.parent is None:
+            break
+        morceaux.append(sur(d.nom))
+        idx = d.parent
+    return "\\".join(reversed(morceaux))
+
+
+def ecrire_inventaire(res: Resultat, sortie: str, chemin_brut: str) -> str:
+    """Relit l'inventaire brut (écrit pendant le scan) et écrit fichiers_AAAAMMJJ_HHMMSS.csv.gz,
+    avec les étiquettes et les unités, puis une ligne de contrôle. Jamais d'écrasement."""
+    if est_dans(sortie, res.racine):
+        raise ValueError("Le dossier de sortie est sur le disque scanné : refusé.")
+    import plan  # import à la demande : plan.py importe scan.py
+    identite = plan.identite_stable(plan.identite_volume(res.racine))
+    horo = _dt.datetime.fromtimestamp(res.debut).strftime("%Y%m%d_%H%M%S")
+    statut = statut_inventaire(res)
+    illisibles = [] if res.interrompu else dossiers_illisibles(res)
+    unite_de = res.unite_de if len(res.unite_de) == len(res.dossiers) else []
+    noms_unites = {}
+
+    def ecrire(temp):
+        nb = vol = 0
+        dernier, rel, regen, unite = None, "", "", ""
+        with gzip.open(chemin_brut, "rt", encoding="utf-8", newline="") as entree, \
+                gzip.open(temp, "wt", encoding="utf-8", newline="", compresslevel=6) as f:
+            w = csv.writer(f, delimiter=";")
+            w.writerow(ENTETE_INVENTAIRE)
+            for row in csv.reader(entree, delimiter=";"):
+                if len(row) != 6:
+                    raise ValueError(f"inventaire brut abîmé (ligne {nb + 1})")
+                idx, nom, taille, mtime, cat, fic_regen = row
+                idx = int(idx)
+                if idx != dernier:
+                    dernier = idx
+                    d = res.dossiers[idx]
+                    rel = _rel_inventaire(res, idx)
+                    regen = f"{d.regen_niveau} : {d.regen}" if d.regen else ""
+                    k = unite_de[idx] if unite_de else -1
+                    if k >= 0:
+                        if k not in noms_unites:
+                            noms_unites[k] = _rel_inventaire(res, res.unites[k].idx)
+                        unite = noms_unites[k]
+                    else:
+                        unite = ""
+                regen_f = regen if (regen or fic_regen != "1") else f"{SUR} : {R_FICHIERS}"
+                w.writerow((rel, nom, taille, mtime, cat, regen_f, unite))
+                nb += 1
+                vol += int(taille)
+            if nb != res.nb_brut or (not res.interrompu and (nb != res.nb_fichiers or vol != res.volume)):
+                raise ValueError(f"inventaire brut incohérent ({nb} lignes pour {res.nb_fichiers} fichiers)")
+            info = {"format": FORMAT_INVENTAIRE, "scan": VERSION, "racine": sur(res.racine),
+                    "debut": _dt.datetime.fromtimestamp(res.debut).isoformat(timespec="seconds"),
+                    "identite": identite,
+                    "illisibles": [_rel_inventaire(res, i) for i in illisibles[:ERREURS_DETAILLEES_MAX]],
+                    "nb_illisibles": len(illisibles),
+                    "refus_attendus": sum(1 for d in res.dossiers if d.erreur_propre
+                                          and d.nom.lower() in DOSSIERS_SYSTEME_REFUS_ATTENDU)}
+            w.writerow([LIGNE_FIN_INVENTAIRE, "FIN", nb, vol,
+                        json.dumps(info, ensure_ascii=False, sort_keys=True), statut, ""])
+
+    def ecrire_controle(temp):
+        try:
+            ecrire(temp)
+        except (EOFError, csv.Error, UnicodeDecodeError, zlib.error, gzip.BadGzipFile) as exc:
+            raise ValueError(f"inventaire brut illisible ({type(exc).__name__})") from None
+
+    base = f"fichiers_{horo}" + ("_PARTIEL" if res.interrompu else "")
+    return _ecrire_sans_ecraser(sortie, base, ".csv.gz", ecrire_controle)
 
 
 # --------------------------------------------------------------------------------------
@@ -1343,18 +1589,48 @@ def main(argv=None, entree=input) -> int:
             print("Erreur : " + erreur, file=sys.stderr)
             return 1
 
-    print(f"Analyse de {sur(racine)} en cours… (Ctrl+C pour arrêter : un rapport partiel sera écrit)")
-    res = scanner(racine, afficher=lambda t: print(t, flush=True))
     try:
-        md, cs = ecrire_rapports(res, sortie, profondeur)
-    except (OSError, ValueError) as exc:
-        print(f"Erreur : impossible d'écrire les rapports dans {sur(sortie)} : {sur(str(exc))}", file=sys.stderr)
+        chemin_brut, fichier_brut, brut = ouvrir_brut(sortie)
+    except OSError as exc:
+        print(f"Erreur : impossible d'écrire dans {sur(sortie)} : {sur(str(exc))}", file=sys.stderr)
         return 1
-    statut = "INTERROMPU — rapport partiel" if res.interrompu else "terminé"
-    print(f"\nScan {statut} : {nombre(res.nb_fichiers)} fichiers, {taille_lisible(res.volume)}, "
-          f"{nombre(len(res.dossiers))} dossiers, {nombre(sum(res.erreurs_par_type.values()))} erreurs.")
-    print(f"Rapport : {sur(md)}\nTableau des dossiers : {sur(cs)}")
-    return 130 if res.interrompu else 0
+    try:
+        print(f"Analyse de {sur(racine)} en cours… (Ctrl+C pour arrêter : un rapport partiel sera écrit)")
+        try:
+            res = scanner(racine, afficher=lambda t: print(t, flush=True), brut=brut)
+        finally:
+            try:
+                fichier_brut.close()
+            except OSError as exc:
+                erreur_fermeture = sur(str(exc))
+            else:
+                erreur_fermeture = ""
+        try:
+            md, cs = ecrire_rapports(res, sortie, profondeur)
+        except (OSError, ValueError) as exc:
+            print(f"Erreur : impossible d'écrire les rapports dans {sur(sortie)} : {sur(str(exc))}",
+                  file=sys.stderr)
+            return 1
+        statut = "INTERROMPU — rapport partiel" if res.interrompu else "terminé"
+        print(f"\nScan {statut} : {nombre(res.nb_fichiers)} fichiers, {taille_lisible(res.volume)}, "
+              f"{nombre(len(res.dossiers))} dossiers, {nombre(sum(res.erreurs_par_type.values()))} erreurs.")
+        print(f"Rapport : {sur(md)}\nTableau des dossiers : {sur(cs)}")
+        if res.erreur_brut or erreur_fermeture:
+            print(f"Erreur : inventaire non écrit (écriture du fichier temporaire impossible : "
+                  f"{res.erreur_brut or erreur_fermeture}). Le rapport et le tableau des dossiers sont "
+                  "bons ; libérer de la place et relancer le scan pour avoir l'inventaire.", file=sys.stderr)
+            return 1
+        print("Écriture de l'inventaire de tous les fichiers…", flush=True)
+        try:
+            inv = ecrire_inventaire(res, sortie, chemin_brut)
+        except (OSError, ValueError) as exc:
+            print(f"Erreur : inventaire non écrit ({sur(str(exc))}). Le rapport et le tableau des "
+                  "dossiers sont bons ; relancer le scan pour avoir l'inventaire.", file=sys.stderr)
+            return 1
+        print(f"Inventaire ({statut_inventaire(res)}) : {sur(inv)}")
+        return 130 if res.interrompu else 0
+    finally:
+        _supprimer(chemin_brut)
 
 
 if __name__ == "__main__":

@@ -136,9 +136,30 @@ def test_plan_14_identite_dans_la_ligne_de_controle(env):
     ident = json.loads(fin[5])
     assert ident["serie"] == "AAAA0001" and ident["fs"] == "NTFS" and ident["sep"] == os.sep
     assert ident["dans_volume"] == "."
-    assert "plan.py 1.4" in fin[7]
+    assert f"scan.py {scan.VERSION} ; plan.py {plan.VERSION}" in fin[7]
+    assert plan.VERSION == "1.5" and scan.VERSION == "2.3"
     md = cs[:-4] + ".md"
     assert "Disque : série AAAA0001, NTFS" in open(md, encoding="utf-8").read()
+
+
+def test_plan_14_et_plan_15_acceptes_par_la_copie(env):
+    """plan.py 1.5 n'ajoute que la version du scan dans la colonne Détail de la ligne de contrôle,
+    que copie.py ne lit pas : un plan 1.4 (sans elle) reste copiable, et un plan 1.5 aussi."""
+    photo_arbre(env.src)
+    cs15 = faire_plan(env)
+    assert copie.lire_plan(cs15).statut == "COMPLET"
+
+    def en_14(rows):
+        fin = rows[-1]
+        fin[7] = fin[7].replace(f" ; scan.py {scan.VERSION} ; plan.py {plan.VERSION}", " ; plan.py 1.4")
+        assert "scan.py" not in fin[7] and "plan.py 1.4" in fin[7]
+        return rows
+    cs14 = cs15[:-4] + "_v14.csv"
+    shutil.copyfile(cs15, cs14)
+    reecrire_plan(cs14, en_14)
+    assert copie.lire_plan(cs14).statut == "COMPLET"
+    assert lancer_copie(env, cs14, env.G) == 2
+    assert lancer_copie(env, cs15, env.H) == 2
 
 
 def test_identite_volume_reelle_ne_plante_pas(tmp_path):

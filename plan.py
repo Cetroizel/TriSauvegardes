@@ -36,7 +36,7 @@ from scan import (A_CONFIRMER, CATEGORIE_PAR_EXT, DOSSIER, FICHIER, FICHIERS_PRO
                   classer_entree, est_dans, est_profil_strict, extension, nom_marqueur, nombre,
                   sur, taille_lisible)
 
-VERSION = "1.4"
+VERSION = "1.5"
 
 # --------------------------------------------------------------------------------------
 # Paramètres
@@ -1374,7 +1374,7 @@ def faire_plan(res: scan.Resultat, sortie: str, avec_regen: bool = False,
                              json.dumps(identite_stable(prep.identite), ensure_ascii=False,
                                         sort_keys=True), statut(bilan),
                              f"scan : {res.nb_fichiers} fichiers, {res.volume} octets ; "
-                             f"plan.py {VERSION}{info_regles}", "", bilan.total_fichiers, ""])
+                             f"scan.py {scan.VERSION} ; plan.py {VERSION}{info_regles}", "", bilan.total_fichiers, ""])
         texte = rendre_rapport(prep, bilan, avec_regen, nom_regles)
         temp_md = _temporaire(sortie, f"plan_{horo}.md")
         with open(temp_md, "w", encoding="utf-8", newline="\n") as f:

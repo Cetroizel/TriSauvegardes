@@ -4,9 +4,10 @@ Remettre de l'ordre dans les « sauvegardes de sauvegardes » : plusieurs copies
 
 Le travail se fait par cycles. Étapes disponibles :
 
-1. **Analyser** (`scan.py`, v2.2) : structure, régénérable, recouvrement entre sauvegardes. Lecture seule.
-2. **Préparer le plan de rangement** (`plan.py`, v1.4, cycles 3, 4a et 4b) : où irait chaque fichier dans une seule sauvegarde rangée comme un profil Windows. Lecture seule : **rien n'est copié, déplacé ni supprimé.**
+1. **Analyser** (`scan.py`, v2.3) : structure, régénérable, recouvrement entre sauvegardes, et inventaire de tous les fichiers (cycle 5a). Lecture seule.
+2. **Préparer le plan de rangement** (`plan.py`, v1.5, cycles 3, 4a, 4b et 5a) : où irait chaque fichier dans une seule sauvegarde rangée comme un profil Windows. Lecture seule : **rien n'est copié, déplacé ni supprimé.**
 3. **Copier selon le plan, et le prouver** (`copie.py`, v1.0, cycle 4b) : contrôle à blanc, copie vérifiée vers un autre disque, vérification relue, comparaison de deux copies. La source n'est **qu'ouverte en lecture** ; seule la destination est écrite. Voir « La copie vérifiée ».
+4. **Comparer deux disques** (`comparer.py`, v1.0, cycle 5a) : à partir des inventaires de deux scans, ce qui est présent sur l'un et absent de l'autre, par nature et par sauvegarde, et le volume estimé de la structure finale. **Ne lit aucun disque.** Voir « Comparer deux disques ».
 
 Le ménage du disque d'origine viendra au cycle 4c. Règle intraitable du projet : **aucune perte définitive d'un document d'origine, aucune régression**. Les photos et vidéos seront aussi traitées par la photothèque (TriPhotos) ; elles sont incluses ici pour le rangement.
 
@@ -14,18 +15,20 @@ Le ménage du disque d'origine viendra au cycle 4c. Règle intraitable du projet
 
 ```
 python trisauvegardes.py               # assistant : 1. Analyser, 2. Plan de rangement, 3. Squelette de règles,
-                                       #   4. Contrôler avant copie, 5. Copier, 6. Vérifier, q. Quitter
+                                       #   4. Contrôler avant copie, 5. Copier, 6. Vérifier,
+                                       #   7. Comparer deux disques, q. Quitter
 python trisauvegardes.py scan …        # mêmes options que scan.py
 python trisauvegardes.py plan …        # mêmes options que plan.py
 python trisauvegardes.py controler …   # = copie.py controler …
 python trisauvegardes.py copier …      # = copie.py copier …
 python trisauvegardes.py verifier …    # = copie.py verifier …
+python trisauvegardes.py comparer …    # = comparer.py …
 ```
 
-`scan.py`, `plan.py` et `copie.py` restent lançables directement, avec les mêmes options.
+`scan.py`, `plan.py`, `copie.py` et `comparer.py` restent lançables directement, avec les mêmes options.
 
 ### Journal de chaque commande
-Chaque commande lancée en ligne de commande (`trisauvegardes.py`, `scan.py`, `plan.py`, `copie.py`) écrit un journal dans `journaux\` à côté de l'outil, nommé `AAAA-MM-JJ_HHMMSS_<commande>.log` (`journal_cmd.py`). Il contient la commande et la version de Python, **les réponses données aux assistants** (`[saisie] invite → réponse`), la copie horodatée de l'écran (les lignes de progression, marquées comme telles par les outils, n'y figurent qu'à leur dernier état, avec un point d'étape par minute ; toutes les autres lignes, listes d'erreurs comprises, sont gardées), les incidents notés par la copie (échecs de lecture, collisions, mises à l'écart, arrêts, avec leur trace), l'issue (« terminé (code N) », « INTERROMPU (Ctrl+C) », « ERREUR INATTENDUE ») et, pour toute erreur inattendue, **la trace Python complète**. À l'écran, seulement la cause et « Détail dans le journal : … ».
+Chaque commande lancée en ligne de commande (`trisauvegardes.py`, `scan.py`, `plan.py`, `copie.py`, `comparer.py`) écrit un journal dans `journaux\` à côté de l'outil, nommé `AAAA-MM-JJ_HHMMSS_<commande>.log` (`journal_cmd.py`). Il contient la commande et la version de Python, **les réponses données aux assistants** (`[saisie] invite → réponse`), la copie horodatée de l'écran (les lignes de progression, marquées comme telles par les outils, n'y figurent qu'à leur dernier état, avec un point d'étape par minute ; toutes les autres lignes, listes d'erreurs comprises, sont gardées), les incidents notés par la copie (échecs de lecture, collisions, mises à l'écart, arrêts, avec leur trace), l'issue (« terminé (code N) », « INTERROMPU (Ctrl+C) », « ERREUR INATTENDUE ») et, pour toute erreur inattendue, **la trace Python complète**. À l'écran, seulement la cause et « Détail dans le journal : … ».
 
 - **Lecture seule du disque analysé** : rien n'est écrit tant que ce n'est pas tranché, et le journal est **désactivé** (« Aucun journal : … ») si `journaux\` se trouve sous un chemin donné sur la ligne de commande, sous la racine analysée ou la source de la copie, ou sous un dossier répondu à un assistant. Dans ce cas, une erreur inattendue affiche sa trace complète à l'écran.
 - **Le journal ne fait jamais échouer une commande** : à la moindre erreur d'écriture (disque plein…), il se désactive et la commande continue.
@@ -65,30 +68,30 @@ Depuis un terminal bash (MSYS2, Git Bash), `\` suivi d'un espace n'est pas un s�
 | `--profondeur N` | nombre de niveaux de l'arbre dans le rapport (≥ 1, défaut 3). L'arbre est de toute façon plafonné à 2 000 lignes |
 | `--version` | affiche la version |
 
-La progression s'affiche toutes les 2 secondes environ. **Ctrl+C** arrête le scan : un rapport partiel est quand même écrit, marqué « SCAN INTERROMPU ».
+La progression s'affiche toutes les 2 secondes environ. **Ctrl+C** arrête le scan : un rapport partiel est quand même écrit, marqué « SCAN INTERROMPU ». Depuis la v2.3, le premier Ctrl+C attend la fin du fichier en cours (une fraction de seconde), pour que l'inventaire ne contienne jamais une ligne coupée ; un **deuxième Ctrl+C** arrête tout de suite (l'inventaire peut alors être refusé, le rapport reste écrit).
 
-Codes de sortie : `0` terminé, `1` refus ou erreur (rien n'a été scanné, ou les rapports n'ont pas pu être écrits), `130` interrompu (rapport partiel écrit).
+Codes de sortie : `0` terminé, `1` refus ou erreur (rien n'a été scanné, ou les rapports n'ont pas pu être écrits, ou l'inventaire n'a pas pu être écrit — le rapport et le tableau des dossiers, écrits avant, restent bons), `130` interrompu (rapport partiel écrit).
 
 ## Garanties
 
 Ces garanties sont celles du **scan** et du **plan**. Celles de la copie, qui lit le contenu des fichiers (en local seulement) et écrit sur le disque de destination, sont dans « La copie vérifiée ».
 
 - **Lecture seule stricte.** Le script liste les dossiers et lit la taille et la date de chaque fichier (`os.scandir` + `stat`). Il n'ouvre **aucun** fichier du disque : ni contenu, ni EXIF, ni vignette, ni empreinte de contenu. Un test automatique le vérifie en interdisant toute ouverture sous la racine.
-- **Rien n'est créé ni modifié sur le disque analysé.** Le dossier de sortie est refusé s'il se trouve dessous (liens et jonctions résolus, casse ignorée). Seule réserve, hors de notre contrôle : si le réglage Windows « date de dernier accès » est actif (il est désactivé par défaut), Windows peut mettre à jour cette date sur les dossiers parcourus. Aucun contenu ni aucune date de modification ne change.
+- **Rien n'est créé ni modifié sur le disque analysé.** Le dossier de sortie est refusé s'il se trouve dessous (liens et jonctions résolus, casse ignorée). L'inventaire et son fichier temporaire (`fichiers_<n>_<n>.brut.partiel`, effacé à la fin, même en cas d'erreur ou de Ctrl+C) vont dans ce dossier de sortie, sur le PC. Seule réserve, hors de notre contrôle : si le réglage Windows « date de dernier accès » est actif (il est désactivé par défaut), Windows peut mettre à jour cette date sur les dossiers parcourus. Aucun contenu ni aucune date de modification ne change.
 - **Liens non suivis.** Liens symboliques, jonctions et points de montage ne sont pas parcourus (pas de boucle, pas de double comptage) ; ils sont comptés et listés. Les dossiers OneDrive « en ligne seulement » sont parcourus sans rien télécharger ; un point d'analyse de type inconnu n'est pas suivi.
 - **Rapports jamais écrasés.** Noms horodatés ; si le nom existe déjà, un suffixe `_1`, `_2`… est ajouté. Écriture dans un fichier `.partiel` renommé à la fin : jamais de rapport à moitié écrit.
 - **Le scan ne s'arrête pas sur une erreur.** Dossier refusé, chemin trop long, fichier disparu : l'erreur est notée et le scan continue. Les chemins de plus de 260 caractères sont gérés (préfixe `\\?\`). Les noms contenant des caractères invalides sont écrits sous une forme lisible (`\udcxx`).
 
 ## Ce que produit le scan
 
-Deux fichiers dans le dossier de sortie, avec la date et l'heure du scan dans le nom :
+Trois fichiers dans le dossier de sortie, avec la date et l'heure du scan dans le nom : le rapport, le tableau des dossiers et l'inventaire de tous les fichiers.
 
 ### `scan_AAAAMMJJ_HHMMSS.md` — le rapport
 
 1. **Résumé** : fichiers, dossiers, volume, période, liens, erreurs, volume régénérable (sûr / à confirmer), **volume utile**, estimation du volume redondant.
 2. **Types de fichiers** : par catégorie (Photos, Vidéos, Audio, Documents, Archives, Images disque / sauvegardes, Code / développement, Programmes / système, Autres) et les 25 premières extensions, en nombre et en volume. Un `.ts` est du TypeScript (Code), sauf au-delà de 5 Mo où c'est une vidéo MPEG-TS.
 3. **Volume par année** de modification, tous fichiers confondus. Les dates avant 1980 ou après l'an prochain sont regroupées en « date aberrante ». Un gros pic en 1985 vient de npm, qui date tous ses paquets du 26 octobre 1985 : ce sont des `node_modules`, pas des fichiers de 1985.
-4. **Arborescence** jusqu'à la profondeur choisie : pour chaque dossier, volume, nombre de fichiers, période et catégorie dominante. Au plus 15 sous-dossiers par niveau (les plus gros), le reste regroupé en « … n autres dossiers ». Au plus 2 000 lignes (avis « Arbre tronqué » au-delà). `[incomplet]` signale un dossier dont une partie n'a pas pu être lue ; `[régénérable]` et `[à confirmer]` marquent le premier dossier d'un ensemble régénérable (section 5).
+4. **Arborescence** jusqu'à la profondeur choisie : pour chaque dossier, volume, nombre de fichiers, période et catégorie dominante. Au plus 15 sous-dossiers par niveau (les plus gros), le reste regroupé en « … n autres dossiers ». Au plus 2 000 lignes (avis « Arbre tronqué » au-delà). `[incomplet]` signale un dossier qui n'a pas pu être lu entièrement lui-même, `[incomplet : sous-dossier]` un dossier qui n'est incomplet qu'à cause d'un de ses sous-dossiers ; `[régénérable]` et `[à confirmer]` marquent le premier dossier d'un ensemble régénérable (section 5).
 5. **Régénérable ou inutile** : volume, fichiers et nombre de dossiers par catégorie, puis les 5 principaux dossiers de chaque catégorie. Rien n'est supprimé par le script. Règles (noms sans tenir compte de la casse) :
 
    | Catégorie | Niveau | Règle |
@@ -108,6 +111,7 @@ Deux fichiers dans le dossier de sortie, avec la date et l'heure du scan dans le
    | Réglages d'IDE | à confirmer | `.idea`, `.vscode`, `.vs`, `.metadata`, `.settings` |
    | Reste des AppData | à confirmer | `AppData` (hors parties « sûres » ci-dessus) |
    | ProgramData d'une copie système | à confirmer | `ProgramData` dans une copie de disque système (peut contenir des licences) |
+   | Jeux installés (cycle 5a) | à confirmer | `SteamLibrary`, `steamapps`, `Battle.net`, `Riot Games`, `League of Legends`, `GalaxyClient`, `Total_War_Arena`, `osu!`, `Ubisoft Game Launcher`, `EDLaunch` ; `Steam` **seulement s'il contient `steamapps`** ; `Frontier` **seulement s'il contient `EDLaunch` ou `Elite Dangerous…`** (noms trop banals seuls). Décision du 18-19/11 : ces jeux se réinstallent. Les jeux gardés (`jeuGameJam2017`, `Jeux GameCube`, `cdimages`, `PlayStation`, `Pokémon Gemme`, `Pokemon prism`, `BeebEm`, `PeterPan`, `Jurassic Park Operation Genesis`, `GarryTopper`, `Paradox Interactive`) ne sont jamais étiquetés |
 
    Héritage : tout ce qui est sous un dossier *sûr* est *sûr* ; sous un dossier *à confirmer*, un sous-dossier peut devenir *sûr* (par ex. un cache dans AppData). **Jamais régénérables**, quel que soit le dossier au-dessus : `.git` (historique des projets) et `Windows.old` (contient l'ancien profil utilisateur). Chaque fichier compte pour l'étiquette de son propre dossier : pas de double comptage.
 6. **Sauvegardes repérées**, avec la colonne « Dans » qui montre l'imbrication (sauvegarde dans une sauvegarde). Indices utilisés :
@@ -118,7 +122,7 @@ Deux fichiers dans le dossier de sortie, avec la date et l'heure du scan dans le
    - *Année dans le nom* (1980–2049) : seulement aux deux premiers niveaux, dossiers de plus de 10 Mo (plus bas, ce sont souvent des dossiers de photos).
    
    Puis la liste des fichiers d'image disque ou de logiciel de sauvegarde (`.tib`, `.tibx`, `.vhd`, `.vhdx`, `.wim`, `.gho`, `.mrimg`, `.bkf`, `.iso`), les 100 plus gros.
-7. **Recouvrement entre sauvegardes**. Les *unités* sont les sauvegardes du disque, trouvées ainsi : on part de la racine ; un dossier est un *conteneur* s'il est la racine, ou bien, **s'il n'est pas un profil prouvé** (profil strict, voir le plan de rangement, qui contient le fichier `NTUSER.DAT` ou un dossier `AppData` ; des copies « Bureau », « Documents », « Images » posées en vrac dans `Sauvegardes\` ne lui retirent donc pas son rôle de conteneur), s'il a un nom évocateur (voir ci-dessus) ou au moins 2 sous-dossiers nommés par une date (`2020-10-20`, `2023_04`, `202304`…) ; les sous-dossiers d'un conteneur qui ne sont pas eux-mêmes des conteneurs, ni régénérables, sont des unités. Par exemple `Sauvegardes\PC Travail\2020-10-20` et `…\2022-09-26` sont deux unités. Pour chaque unité (≥ 1 Go affichées) : volume utile **distinct** (chaque couple nom + taille compté une fois, hors régénérable), nombre de fichiers distincts, part présente dans **une autre** unité (un doublon à l'intérieur d'une même unité ne compte pas), et l'unité qui la recouvre le plus (« — » si le pourcentage arrondi est inférieur à 1 %). Puis les couples d'unités dont l'une est recouverte à au moins 10 % par l'autre, l'une des deux faisant au moins 1 Go (100 couples au plus), avec le volume commun et le pourcentage de chacune. « Présent » veut dire même nom et même taille : **le contenu n'est pas comparé**. Un fichier présent dans plus de 50 unités (`desktop.ini`, `Thumbs.db`…) compte dans « présent ailleurs » mais pas dans les couples. Non calculé si le scan a été interrompu.
+7. **Recouvrement entre sauvegardes**. Les *unités* sont les sauvegardes du disque, trouvées ainsi : on part de la racine ; un dossier est un *conteneur* s'il est la racine, ou bien, **s'il n'est pas un profil prouvé** (profil strict, voir le plan de rangement, qui contient le fichier `NTUSER.DAT` ou un dossier `AppData` ; des copies « Bureau », « Documents », « Images » posées en vrac dans `Sauvegardes\` ne lui retirent donc pas son rôle de conteneur), s'il a un nom évocateur (voir ci-dessus), au moins 2 sous-dossiers nommés par une date (`2020-10-20`, `2023_04`, `202304`…), **depuis le cycle 5a** s'il s'appelle `Trié`, `Trie`, `À trier` ou `A trier` (casse et accents ignorés, nom exact), si son nom finit par `.swstor` (sauvegarde WD SmartWare), ou s'il contient lui-même un `Trié` ou un `A trier` (racine d'un rangement fait à la main, par exemple `WD SmartWare.swstor\<nom du PC>`) ; les sous-dossiers d'un conteneur qui ne sont pas eux-mêmes des conteneurs, ni régénérables, sont des unités. Par exemple `Sauvegardes\PC Travail\2020-10-20` et `…\2022-09-26` sont deux unités. Pour chaque unité (≥ 1 Go affichées) : volume utile **distinct** (chaque couple nom + taille compté une fois, hors régénérable), nombre de fichiers distincts, part présente dans **une autre** unité (un doublon à l'intérieur d'une même unité ne compte pas), et l'unité qui la recouvre le plus (« — » si le pourcentage arrondi est inférieur à 1 %). Puis les couples d'unités dont l'une est recouverte à au moins 10 % par l'autre, l'une des deux faisant au moins 1 Go (100 couples au plus), avec le volume commun et le pourcentage de chacune. « Présent » veut dire même nom et même taille : **le contenu n'est pas comparé**. Un fichier présent dans plus de 50 unités (`desktop.ini`, `Thumbs.db`…) compte dans « présent ailleurs » mais pas dans les couples. Non calculé si le scan a été interrompu.
 8. **Arborescences probablement identiques** : dossiers qui ont exactement les mêmes noms (casse ignorée) et les mêmes tailles de fichiers à tous les niveaux. **Le contenu n'est pas comparé.** Seuls les dossiers complets (aucune erreur de lecture dessous), non vides, non régénérables et de plus de 10 Mo **utiles** sont pris en compte. Le seuil, le tri et le volume « en trop » se calculent sur le volume utile (hors dossiers régénérables et fichiers système), le plus petit des membres du groupe par prudence ; la part régénérable est indiquée à part (« dont … régénérable non compté ») et le nombre de fichiers l'inclut (« régénérable compris »). Quand deux dossiers sont identiques, leurs sous-dossiers le sont aussi : seul le niveau le plus haut est montré. 50 groupes au plus, triés par volume en trop. Non calculé si le scan a été interrompu.
 9. **Les 30 plus gros fichiers.**
 10. **Erreurs et liens** : nombre par type, les 200 premières en détail, puis les liens non suivis. Les refus sur `System Volume Information`, `$RECYCLE.BIN`… sont normaux et classés « Dossier système (refus attendu) ».
@@ -127,7 +131,27 @@ L'**estimation du volume redondant** (résumé) compte, pour chaque couple (nom 
 
 ### `dossiers_AAAAMMJJ_HHMMSS.csv` — tous les dossiers, pour Excel
 
-Séparateur `;`, encodage UTF-8 avec BOM (Excel l'ouvre directement). Colonnes : chemin relatif, profondeur, fichiers et octets du dossier seul, fichiers et octets avec les sous-dossiers, nombre de sous-dossiers, première et dernière année, catégorie dominante, incomplet, régénérable (« sûr : catégorie », « à confirmer : catégorie » ou vide). Un chemin qui commence par `=`, `+`, `-` ou `@` est préfixé d'une apostrophe pour qu'Excel ne l'exécute pas comme une formule.
+Séparateur `;`, encodage UTF-8 avec BOM (Excel l'ouvre directement). Colonnes : chemin relatif, profondeur, fichiers et octets du dossier seul, fichiers et octets avec les sous-dossiers, nombre de sous-dossiers, première et dernière année, catégorie dominante, incomplet (`oui` : le dossier lui-même n'a pas pu être lu entièrement ; `hérité` : il n'est incomplet qu'à cause d'un sous-dossier ; vide : complet), régénérable (« sûr : catégorie », « à confirmer : catégorie » ou vide). Un chemin qui commence par `=`, `+`, `-` ou `@` est préfixé d'une apostrophe pour qu'Excel ne l'exécute pas comme une formule.
+
+### `fichiers_AAAAMMJJ_HHMMSS.csv.gz` — l'inventaire de tous les fichiers (cycle 5a)
+
+Une ligne par fichier du disque, pour `comparer.py` et les cycles suivants. **Fichier machine** : compressé (gzip), UTF-8 sans BOM, séparateur `;`, guillemets CSV standard (un nom qui contient `;`, des guillemets ou un retour à la ligne reste intact). Les noms ne sont **pas** neutralisés pour Excel, pour ne pas les fausser. Environ 21 Mo pour 1,6 million de fichiers, 84 Mo pour 6,7 millions.
+
+| Colonne | Contenu |
+|---|---|
+| Dossier | chemin du dossier relatif à la racine, séparateur `\` (vide pour la racine) |
+| Nom | nom du fichier (forme lisible si caractères invalides) |
+| Taille | octets |
+| Modifié (ns) | date de modification en nanosecondes |
+| Catégorie | catégorie du rapport (Photos, Vidéos…) |
+| Régénérable | `sûr : <catégorie>`, `à confirmer : <catégorie>` ou vide ; un fichier système isolé (pagefile, `.dmp`) vaut `sûr : Fichiers système…` |
+| Unité | chemin relatif de l'unité (section 7) qui contient le fichier, ou vide |
+
+Dernière ligne, **ligne de contrôle** : `# FIN DE L'INVENTAIRE;FIN;<fichiers>;<octets>;<JSON>;<statut>;`. Le JSON donne le format (1), la version du scan, la racine, l'heure du début du scan, l'identité stable du disque (numéro de série, système de fichiers, chemin dans le volume, séparateur), le nombre et la liste (200 au plus) des dossiers illisibles, et le nombre de refus attendus (`System Volume Information`, `$RECYCLE.BIN`…). Statut : `COMPLET`, `AVEC ERREURS (n dossiers illisibles)` (les refus attendus ne comptent pas) ou `INTERROMPU` (nom suffixé `_PARTIEL`, colonne Unité vide). Les fichiers vides sont inventoriés.
+
+Fabrication : pendant le parcours, une ligne brute par fichier est écrite dans un temporaire compressé du dossier de sortie ; après l'analyse, ce temporaire est relu pour écrire l'inventaire avec les étiquettes et les unités, puis effacé. Le nombre de lignes et le volume sont recomptés : un inventaire incohérent n'est jamais écrit. Mémoire : rien de plus que le scan.
+
+Pour regarder un inventaire dans Excel, le décompresser d'abord (7-Zip) ; prudence avec les noms qui commencent par `=`.
 
 ## Le plan de rangement (`plan.py`)
 
@@ -200,7 +224,7 @@ Un dossier illisible (au passage 1 ou 2), hors régénérable « sûr », donne 
   | Fichiers | 1, ou le nombre de fichiers d'une ligne agrégée |
   | Règle | chemin réel du dossier source de la règle appliquée (toutes les lignes sous une règle, y compris agrégées, fichiers système et dossiers illisibles) ; vide sans règle ou sans `--regles` |
 - `plan_AAAAMMJJ_HHMMSS.md` (ou `…_INCOMPLET.md`) — statut (COMPLET, COMPLET AVEC RÉSERVES, INCOMPLET + raisons), décisions (fichiers, volume, couverture exacte du scan), répartition par type et origine, branches mixtes (catégories secondaires de plus de 1 Go), fichiers renommés, chemins longs, dossiers illisibles et exceptions, écarts entre passages et conflits.
-- **Dernière ligne du CSV : ligne de contrôle** `# FIN DU PLAN`, colonne « Source exacte (hex) » = `FIN`, colonne Origine = **identité du disque** (plan.py 1.4, JSON : numéro de série du volume, système de fichiers, chemin de la racine dans le volume, séparateur de chemins ; seulement ces champs, qui ne changent ni avec la lettre du lecteur ni avec la lecture seule : deux plans du même disque restent identiques octet pour octet ; le nom du volume est dans le rapport). La copie refuse un plan sans identité (plan.py ≤ 1.3) ou un autre disque. (ce n'est pas de l'hexadécimal : un vrai fichier de ce nom ne peut pas l'imiter) — colonne Décision = statut (`COMPLET`, `COMPLET AVEC RÉSERVES` ou `INCOMPLET`), Taille et Fichiers = totaux du plan, Détail = totaux du scan, version et, avec `--regles`, nombre de règles et empreinte canonique des règles (indépendante de l'ordre des lignes et de la mise en forme du fichier). 11 champs. Le statut voyage ainsi avec le fichier, même renommé ; un CSV sans cette ligne est tronqué et doit être refusé.
+- **Dernière ligne du CSV : ligne de contrôle** `# FIN DU PLAN`, colonne « Source exacte (hex) » = `FIN`, colonne Origine = **identité du disque** (plan.py 1.4, JSON : numéro de série du volume, système de fichiers, chemin de la racine dans le volume, séparateur de chemins ; seulement ces champs, qui ne changent ni avec la lettre du lecteur ni avec la lecture seule : deux plans du même disque restent identiques octet pour octet ; le nom du volume est dans le rapport). La copie refuse un plan sans identité (plan.py ≤ 1.3) ou un autre disque. (ce n'est pas de l'hexadécimal : un vrai fichier de ce nom ne peut pas l'imiter) — colonne Décision = statut (`COMPLET`, `COMPLET AVEC RÉSERVES` ou `INCOMPLET`), Taille et Fichiers = totaux du plan, Détail = totaux du scan, versions (depuis plan.py 1.5 : `scan.py <version> ; plan.py <version>`) et, avec `--regles`, nombre de règles et empreinte canonique des règles (indépendante de l'ordre des lignes et de la mise en forme du fichier). 11 champs. Le statut voyage ainsi avec le fichier, même renommé ; un CSV sans cette ligne est tronqué et doit être refusé.
 - Écriture via des fichiers `.partiel` renommés à la fin, **le rapport d'abord, le CSV en dernier** (jamais de CSV sans rapport) ; **jamais d'écrasement** (suffixe `_1`, `_2`… si le nom existe). En cas d'échec d'écriture, aucun fichier n'est laissé ; en cas de Ctrl+C pendant l'écriture, aucun CSV n'est laissé (un rapport seul a pu l'être).
 - Les liens et jonctions non suivis ne sont ni planifiés ni comptés comme fichiers ; leur nombre est rappelé dans le rapport (section 7).
 
@@ -296,6 +320,26 @@ Les dossiers vides (inventaire : `dossiers_*.csv` du scan, à joindre), les attr
 ### Exigences posées au futur ménage (cycle 4c)
 PROUVÉE ; un nouveau plan du disque identique octet pour octet au plan copié (même SHA-256) ; ne supprimer que des fichiers d'une ligne `copier`, relus au moment de la suppression avec l'empreinte des journaux ; rien de la liste « ménage interdit » ; mise à l'écart puis 7 jours.
 
+## Comparer deux disques (`comparer.py`, cycle 5a)
+
+```
+python comparer.py                                   # assistant : choisit A et B parmi les inventaires de rapports\
+python comparer.py INVENTAIRE_A INVENTAIRE_B [--sortie DOSSIER] [--seuil-absent 5]
+```
+
+Compare les inventaires (`fichiers_*.csv.gz`) de deux scans. **Aucun disque n'est lu** : seulement ces deux fichiers, sur le PC. Le rapport va dans `--sortie` (par défaut `rapports\`).
+
+- **Clé** : nom en minuscules et en Unicode NFC (les noms venus d'un Mac et la casse sont ignorés), plus la taille, condensés sur 64 bits (BLAKE2b, identique d'une exécution à l'autre). « Présent » = même clé quelque part dans la base de l'autre disque. **Le contenu n'est jamais comparé.**
+- **Base** : fichiers non vides, hors régénérable « sûr » ; les jeux installés et le reste du « à confirmer » sont inclus et ventilés à part. **Utile** : sans aucune étiquette de régénérable.
+- **Refus** (rien n'est écrit) : inventaire introuvable, vide, tronqué (sans ligne de contrôle), dont les totaux ne correspondent pas aux lignes, d'un format ou d'un statut inconnu, d'un scan **INTERROMPU**, gzip abîmé, encodage ou CSV cassé, ligne après la ligne de contrôle, ligne incomplète, taille illisible ou négative, ou deux fois le même fichier.
+- Un inventaire **AVEC ERREURS** est accepté : le rapport est titré « COMPARAISON PARTIELLE » et liste les dossiers illisibles (un fichier qui s'y trouvait peut passer à tort pour absent). Deux inventaires du même disque (même série, même racine) sont acceptés avec un avertissement : ils montrent ce qui a changé.
+
+**Rapport `comparaison_AAAAMMJJ_HHMMSS.md`** : (1) les deux inventaires (racine, date du scan, disque, statut, fichiers, volume, base, utile) ; (2) A vers B et (3) B vers A : présent (avec le volume distinct, chaque clé comptée une fois) et absent, ventilés par nature (jeux installés, autre « à confirmer », puis catégories) ; (4) par unité de chaque côté (≥ 1 Go ; 150 lignes au plus par tableau), et la liste « **n'existe que sur A / sur B** » : unités de plus de 1 Go dont moins de `--seuil-absent` % (5 % par défaut) se retrouve de l'autre côté ; (5) volume estimé de la structure finale : utile A + utile B, et sans doublons (clés distinctes de l'utile des deux disques) ; (6) limites.
+
+**`comparaison_AAAAMMJJ_HHMMSS_unites.csv`** (pour Excel, UTF-8 avec BOM, formules neutralisées) : une ligne par unité, avec le côté, la base, le volume présent de l'autre côté et le pourcentage.
+
+Jamais d'écrasement (suffixe `_1`…). Codes de sortie : `0` fait, `1` refus ou erreur. Mémoire : environ 8 octets par fichier de la base, plus environ 250 Mo pendant le tri pour 6,7 millions de fichiers.
+
 ## Confidentialité
 
 Les rapports contiennent des **noms de dossiers et de fichiers** (jamais de contenu, d'EXIF ni de position GPS). Ils restent sur le PC : le `.gitignore` fonctionne en liste blanche et ne laisse versionner que le code et la doc. Pour demander de l'aide, coller les sections chiffrées du rapport (1 à 8) suffit en général.
@@ -310,6 +354,9 @@ Les rapports contiennent des **noms de dossiers et de fichiers** (jamais de cont
 - Les marqueurs (profils, copies système) sont comparés sans casse et après normalisation Unicode NFC.
 - Les indices de sauvegarde, d'unité et de régénérable sont des heuristiques : à confirmer à la lecture du rapport.
 - Ctrl+C pendant l'analyse qui suit le parcours : le rapport est écrit sans le recouvrement ni les arborescences identiques, marqué « SCAN INTERROMPU ».
+- Jeux installés et conteneurs `Trié` / `A trier` / `.swstor` : reconnus par leur nom exact (cycle 5a). Un jeu sous un autre nom n'est pas étiqueté ; un dossier qui porte un `Trié` devient conteneur.
+- Inventaire : la relecture du temporaire ajoute au scan environ une à deux minutes pour 7 millions de fichiers ; place sur le PC pendant l'écriture : environ deux fois la taille de l'inventaire.
+- Deux plans du même disque ne sont identiques octet pour octet qu'avec les mêmes versions de `scan.py` et `plan.py` (la ligne de contrôle porte les versions depuis plan.py 1.5) : l'exigence 2 du ménage se vérifie avec les mêmes versions.
 
 ## Tests
 
@@ -328,18 +375,27 @@ Tests du cycle 3 pour `scan.py` : volume utile des arborescences identiques, mas
 
 `tests/test_journal.py` couvre le journal (22 tests, revu par une relecture hostile) : écran et issue notés sans changer l'affichage, trace complète d'une erreur inattendue (et à l'écran si le journal est désactivé), interruption, `SystemExit`, flux restaurés, progression regroupée et points d'étape, listes d'erreurs numérotées conservées, saisies notées, **aucun journal sur le disque analysé** (scan nominal, scan refusé, profondeur invalide, plan avec règles absentes, contrôle refusé, assistant abandonné, réponse d'assistant), journal présent dès que la racine est connue, panne d'écriture sans échec de la commande, rotation qui ne touche qu'aux journaux, pas de journal imbriqué ni hors commande, et un lancement réel en ligne de commande (refus → chemin du journal à l'écran, cause dans le journal).
 
+`tests/test_scan_inventaire.py` couvre le cycle 5a de `scan.py` : inventaire complet (colonnes, séparateur `\`, étiquettes, fichiers système isolés, unités, fichier vide, ligne de contrôle, identité, version) ; noms difficiles (`;`, guillemets, `=`, accents, NFD, retour à la ligne, nom non décodable) jamais neutralisés ; inventaire jamais écrasé ; `scanner` sans inventaire inchangé (cas de `plan.py`) ; **aucune ouverture sous la racine** pendant tout `main`, inventaire compris ; inventaire refusé sur le disque ; statut `AVEC ERREURS` sans compter les refus attendus ; Ctrl+C différé (inventaire `_PARTIEL`, aucune ligne coupée, gestionnaire rétabli), deuxième Ctrl+C immédiat ; échec ou Ctrl+C pendant l'écriture de l'inventaire (aucun temporaire laissé, rapport écrit) ; temporaire incohérent ou abîmé refusé ; conteneurs `Trié`, `Trie`, `A trier`, `À trier` (NFD compris), `.swstor` et dossier qui porte un `Trié` ; profil prouvé nommé `Trié` qui reste une unité ; « Photos à trier plus tard » qui n'est pas un conteneur ; chaque jeu « à confirmer » et le bilan ; `Steam` et `Frontier` avec et sans leur sous-dossier ; les 11 jeux gardés et des faux amis jamais étiquetés ; jeu dans une copie système (sûr) ; cache sous un jeu (sûr) ; colonne Incomplet `oui` / `hérité` / vide et marques de l'arbre ; clé des fichiers (casse, NFC, taille, déterminisme).
+
+`tests/test_comparer.py` couvre `comparer.py` : comparaison nominale chiffrée dans les deux sens (base, présents, volume distinct, absents par nature dont les jeux, unités, structure finale avec et sans doublons ; casse, NFD, taille différente, fichier vide, régénérable sûr exclu), rapport et CSV des unités (formule neutralisée), seuil « n'existe que sur », même disque, comparaison partielle avec la liste des dossiers illisibles, **aucune autre ouverture que les deux inventaires** (et l'écriture du rapport), rapport jamais écrasé, menu (étape 7) et commande, assistant et abandons ; refus : tronqué, totaux, en-tête, format, INTERROMPU, statut inconnu, ligne après le contrôle, champs manquants, taille illisible ou négative, JSON cassé, même fichier, gzip coupé, fichier non compressé, vide, absent, inventaire `_PARTIEL` d'un vrai scan interrompu, arguments invalides, sortie impossible à écrire.
+
+`tests/test_outils_essai.py` couvre les deux outils de l'essai réel du cycle 5a : retrait du préfixe des règles (nominal, ligne sans préfixe refusée, jamais d'écrasement) et comparaison d'un plan à une référence (préfixe retiré, différence repérée et détaillée, plan tronqué refusé).
+
 `tests/test_regles.py` couvre les règles : identité avec la v1.2 sans règles (CSV, rapport et ligne de contrôle, avec et sans `--avec-regenerable`, plus trois arborescences pseudo-aléatoires ; les références ont été produites par plan.py v1.2 non modifié, md5 `d8dae977b4b5006d756c4610e611b4b3`, et revérifiées avec `verifier_reference_v12.py`), héritage, règles imbriquées, `facture`/`facture-api`, casse et NFD, Non classé, île `.git`, régénérable en place, fichiers système et dossiers illisibles sous règle, noms à assainir sous une destination, destinations imbriquées, conflits entre règles (dossier, fichier, ancêtre), règle vidée par ses sous-règles, toutes les erreurs listées en une fois, destinations identiques et casse, source ambiguë, formats refusés (cp1252, virgule, en-tête, aucune règle, fichier sur le disque), tolérance Excel, ordre des lignes et empreinte indifférents, aucune ouverture de fichier, 10 jeux de règles aléatoires (invariant), squelette (contenu, profondeur exacte, seuil de 50 Mo, noms omis, jamais d'écrasement à horodatage égal, réutilisable), menu et assistant ; après les relectures : erreurs de destination détectées avant le passage 1, erreurs de source toutes listées, section 2 et ligne de contrôle avec règles, chemin long sous règle, en-tête avec espaces et numéros de ligne physiques, CSV cassé et fichier vide, destination NFD, « à confirmer » sous règle, collision sans casse renommée dans une règle, exceptions avec règles, code 2, options sans racine, squelette sans racine.
 
 ## Contenu du dépôt
 
 | Fichier | Rôle |
 |---|---|
-| `trisauvegardes.py` | point d'entrée unique (assistant, commandes `scan`, `plan`, `controler`, `copier`, `verifier`) |
+| `trisauvegardes.py` | point d'entrée unique (assistant, commandes `scan`, `plan`, `controler`, `copier`, `verifier`, `comparer`) |
 | `scan.py` | l'analyse |
 | `plan.py` | le plan de rangement |
 | `copie.py` | la copie vérifiée (contrôle à blanc, copie, vérification, comparaison) |
+| `comparer.py` | la comparaison des inventaires de deux disques (cycle 5a) |
 | `journal_cmd.py` | le journal de chaque commande (`journaux\`) |
-| `tests/test_scan.py`, `tests/test_plan.py`, `tests/test_regles.py`, `tests/test_copie.py`, `tests/test_journal.py` | tests automatisés |
+| `tests/test_scan.py`, `tests/test_scan_inventaire.py`, `tests/test_plan.py`, `tests/test_regles.py`, `tests/test_copie.py`, `tests/test_comparer.py`, `tests/test_journal.py`, `tests/test_outils_essai.py` | tests automatisés |
+| `tests/retirer_prefixe_regles.py` | outil d'essai réel : refait un fichier de règles pour une racine plus profonde (`regles_D.csv` → `regles_D_Sauvegardes.csv`) |
+| `tests/comparer_plans_reference.py` | outil d'essai réel : compare les cibles d'un plan à celles d'un plan de référence |
 | `tests/reference.py`, `tests/donnees/` | arborescences de référence (une fixe, trois pseudo-aléatoires portables) et sorties figées de la v1.2 (non-régression sans règles) |
 | `tests/verifier_reference_v12.py` | preuve de provenance : régénère les références avec une copie de plan.py v1.2 et les compare (`python tests/verifier_reference_v12.py DOSSIER_V12`) |
 | `.gitattributes` | références de test gardées octet pour octet (pas de conversion de fins de ligne) |
@@ -349,6 +405,7 @@ Tests du cycle 3 pour `scan.py` : volume utile des arborescences identiques, mas
 | `docs/PLAN_regles.md` | plan du cycle 4a (règles) et ses relectures |
 | `docs/PLAN_copie.md` | plan du cycle 4b (copie vérifiée), ses relectures et les décisions |
 | `docs/ESSAI_REEL_copie.md`, `tests/essai_reel_copie.py` | procédure d'essai réel de la copie sur des copies, et le script qui fabrique la source de test piégée (et corrompt une copie d'essai) |
+| `docs/PLAN_cycle5a.md` | plan du cycle 5a reconstruit (inventaire, conteneurs, jeux, comparaison) et sa relecture |
 | `docs/PLAN_photos_disque1To.md` | enchaînement avec la photothèque (TriPhotos) pour le disque de 1 To |
 | `LISEZMOI.md` | ce document |
 | `.gitignore` | liste blanche : seuls le code et la doc sont versionnés |
