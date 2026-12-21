@@ -36,7 +36,7 @@ from scan import (A_CONFIRMER, CATEGORIE_PAR_EXT, DOSSIER, FICHIER, FICHIERS_PRO
                   classer_entree, est_dans, est_profil_strict, extension, nom_marqueur, nombre,
                   sur, taille_lisible)
 
-VERSION = "1.5"
+VERSION = "1.6"
 
 # --------------------------------------------------------------------------------------
 # Paramètres
@@ -84,6 +84,12 @@ NON_CLASSE = "Non classé"
 X_CONFLIT_REGLES = "conflit entre règles"
 SQUELETTE_PROFONDEUR = 5
 SQUELETTE_SEUIL = 50 * 1024 * 1024
+# Récupération nommée (cycle 5b) : colonne facultative du fichier de règles, permise seulement pour
+# un dossier sous une corbeille (Eyeshield 21 et Nisekoi dans la corbeille du MyBook).
+COL_RECUPERER = "Récupérer"
+VALEURS_RECUPERER = {"oui": True, "": False}
+NOMS_CORBEILLES = {"$recycle.bin", "recycler"}
+SEUIL_RACINE_FAUSSE = 0.5   # part des sources absentes au-delà de laquelle la racine est suspecte
 
 
 
@@ -430,6 +436,7 @@ class Regle:
     destination: str    # chemin cible relatif (séparateur \)
     parts: list         # composants de la destination
     ligne: int          # ligne du fichier de règles
+    recuperer: bool = False   # récupération nommée sous une corbeille (plan.py 1.6)
 
 
 class ErreurRegles(Exception):
@@ -446,8 +453,10 @@ def _norm(texte: str) -> str:
                                  .decode("utf-8", "replace")).casefold()
 
 
-def lire_fichier_regles(chemin: str) -> list[tuple[int, str, str]]:
-    """Lit le CSV des règles : [(numéro de ligne, source, destination)] des lignes actives.
+def lire_fichier_regles(chemin: str) -> list[tuple]:
+    """Lit le CSV des règles : [(numéro de ligne, source, destination, récupérer)] des lignes
+    actives ; récupérer vaut True si la colonne facultative « Récupérer » vaut « oui »
+    (plan.py 1.6), sinon False.
     Lève ErreurRegles pour un problème de format (encodage, séparateur, en-tête, CSV cassé),
     et pour toutes les destinations invalides, AVANT le long passage 1."""
     try:
@@ -480,9 +489,13 @@ def lire_fichier_regles(chemin: str) -> list[tuple[int, str, str]]:
         n = entete.count(nom)
         if n != 1:
             erreurs.append(f"l'en-tête doit contenir exactement une colonne « {nom} » (trouvé : {n})")
+    n_recup = entete.count(COL_RECUPERER)
+    if n_recup > 1:
+        erreurs.append(f"l'en-tête contient {n_recup} colonnes « {COL_RECUPERER} » (une au plus)")
     if erreurs:
         raise ErreurRegles(erreurs)
     i_s, i_d = entete.index("Source"), entete.index("Destination")
+    i_r = entete.index(COL_RECUPERER) if n_recup else None
     actives = []
     for numero, ligne in lignes[1:]:
         if not any(c.strip() for c in ligne):
@@ -501,8 +514,13 @@ def lire_fichier_regles(chemin: str) -> list[tuple[int, str, str]]:
         if _composants(source) is None:
             erreurs.append(f"ligne {numero} : source mal formée « {sur(source)} » (vide, racine, "
                            "lecteur, « . », « .. » ou séparateur en trop)")
-        actives.append((numero, source, destination))
-    valides = [(n, composants_destination(d)) for n, _, d in actives if not erreur_destination(d)]
+        valeur = (ligne[i_r] if i_r is not None and len(ligne) > i_r else "").strip().lower()
+        if valeur not in VALEURS_RECUPERER:
+            erreurs.append(f"ligne {numero} : colonne « {COL_RECUPERER} » : « {sur(valeur)} » "
+                           "(attendu : « oui » ou vide)")
+            continue
+        actives.append((numero, source, destination, VALEURS_RECUPERER[valeur]))
+    valides = [(n, composants_destination(d)) for n, _, d, _ in actives if not erreur_destination(d)]
     erreurs += _erreurs_destinations(valides)
     if erreurs:
         raise ErreurRegles(erreurs)
@@ -570,10 +588,13 @@ def _erreurs_destinations(valides: list[tuple[int, list[str]]]) -> list[str]:
     return erreurs
 
 
-def resoudre_regles(res: scan.Resultat, actives: list[tuple[int, str, str]]) -> list[Regle]:
+def resoudre_regles(res: scan.Resultat, actives: list[tuple]) -> list[Regle]:
     """Relie chaque règle à un dossier réel du scan et vérifie l'ensemble.
     Toutes les erreurs sont rassemblées (source ET destination de chaque ligne) ;
-    ErreurRegles si au moins une."""
+    ErreurRegles si au moins une. Chaque élément : (numéro, source, destination) ou
+    (numéro, source, destination, récupérer). Une règle « Récupérer » (4e élément True) doit viser un dossier
+    sous une corbeille ; ses étiquettes de régénérable sont alors retirées en mémoire (le scan
+    n'est pas réécrit, le disque n'est pas touché), avant les autres contrôles."""
     dossiers = res.dossiers
     erreurs, regles = [], []
     if not actives:
@@ -589,7 +610,11 @@ def resoudre_regles(res: scan.Resultat, actives: list[tuple[int, str, str]]) -> 
             index[cur] = table
         return index[cur].get(_norm(nom), [])
 
-    for numero, source, destination in actives:
+    resolues = []      # (numero, source, destination, recuperer, dossier)
+    absentes = 0
+    for item in actives:
+        numero, source, destination = item[:3]
+        recuperer = len(item) > 3 and bool(item[3])
         lieu = f"ligne {numero}"
         erreur_d = erreur_destination(destination)
         if erreur_d:
@@ -606,6 +631,7 @@ def resoudre_regles(res: scan.Resultat, actives: list[tuple[int, str, str]]) -> 
                 existant = "\\".join(comps[:k]) or "(racine)"
                 erreurs.append(f"{lieu} : source absente du scan « {sur(source)} » "
                                f"(plus long début existant : « {sur(existant)} »)")
+                absentes += 1
                 ok = False
                 break
             if len(cand) > 1:
@@ -616,12 +642,53 @@ def resoudre_regles(res: scan.Resultat, actives: list[tuple[int, str, str]]) -> 
             cur = cand[0]
         if not ok:
             continue
+        resolues.append((numero, source, destination, recuperer, cur, erreur_d))
+    # Récupérations : contrôlées, puis appliquées avant le contrôle « sous du régénérable ».
+    a_recuperer = []
+    for numero, source, destination, recuperer, cur, erreur_d in resolues:
+        if not recuperer:
+            continue
+        d = dossiers[cur]
+        p = d.parent   # une corbeille parmi les ancêtres, sans rien d'autre que du « sûr » entre
+        while p is not None and dossiers[p].regen_niveau == SUR \
+                and dossiers[p].nom.lower() not in NOMS_CORBEILLES:
+            p = dossiers[p].parent
+        sous_corbeille = p is not None and dossiers[p].regen_niveau == SUR   # arrêt sur le nom
+        if d.regen_niveau != SUR or not sous_corbeille:
+            erreurs.append(f"ligne {numero} : « {COL_RECUPERER} » n'est permis que pour un dossier "
+                           f"situé sous une corbeille ($RECYCLE.BIN, RECYCLER), pas pour "
+                           f"« {sur(source)} »")
+            continue
+        a_recuperer.append(cur)
+    for numero, source, destination, recuperer, cur, erreur_d in resolues:
+        if recuperer and cur in a_recuperer:
+            for autre in a_recuperer:   # une récupération dans une autre : la plus haute suffit
+                p = dossiers[cur].parent
+                while p is not None and p != autre:
+                    p = dossiers[p].parent
+                if p is not None:
+                    erreurs.append(f"ligne {numero} : récupération « {sur(source)} » déjà comprise "
+                                   "dans une autre récupération (garder une seule ligne « oui »)")
+                    break
+    if not erreurs:
+        for cur in sorted(a_recuperer):
+            scan.recuperer_dossier(res, cur)
+    lieu = ""
+    for numero, source, destination, recuperer, cur, erreur_d in resolues:
+        lieu = f"ligne {numero}"
+        if recuperer and cur not in a_recuperer:
+            continue
         p, sous_sur = cur, False
         while p is not None:
+            if p in a_recuperer:
+                break   # la récupération a levé le régénérable au-dessus
             if dossiers[p].regen_niveau == SUR:
                 sous_sur = True
                 break
-            p = dossiers[p].parent
+            q = dossiers[p].parent
+            if q is not None and dossiers[q].regen_niveau == SUR:
+                break   # île (jeu gardé, .git…) sous du régénérable : planifiée comme une branche
+            p = q
         if sous_sur:
             erreurs.append(f"{lieu} : source régénérable « {sur(source)} » (ou sous un dossier "
                            "régénérable) : une règle ne peut pas s'y appliquer")
@@ -630,7 +697,7 @@ def resoudre_regles(res: scan.Resultat, actives: list[tuple[int, str, str]]) -> 
             continue
         dparts = composants_destination(destination)
         rel = os.path.join(*_rel_parts(res, cur, 0))
-        regles.append(Regle(cur, rel, SEP_CIBLE.join(dparts), dparts, numero))
+        regles.append(Regle(cur, rel, SEP_CIBLE.join(dparts), dparts, numero, recuperer))
     # Contrôles d'ensemble
     par_source: dict = {}
     for r in regles:
@@ -640,6 +707,11 @@ def resoudre_regles(res: scan.Resultat, actives: list[tuple[int, str, str]]) -> 
             erreurs.append(f"lignes {', '.join(str(r.ligne) for r in rs)} : même source « "
                            f"{sur(rs[0].source)} » plusieurs fois")
     erreurs += _erreurs_destinations([(r.ligne, r.parts) for r in regles])
+    if absentes and absentes > SEUIL_RACINE_FAUSSE * len(actives):
+        erreurs.insert(0, f"{absentes} sources sur {len(actives)} sont absentes : la racine "
+                          f"« {sur(res.racine)} » est probablement fausse (fichier de règles écrit "
+                          "pour une autre racine, par exemple D:\\ au lieu de D:\\Sauvegardes\\, ou "
+                          "pour un autre disque)")
     if erreurs:
         raise ErreurRegles(erreurs)
     return sorted(regles, key=lambda r: (_norm(r.source), r.source))
@@ -648,8 +720,11 @@ def resoudre_regles(res: scan.Resultat, actives: list[tuple[int, str, str]]) -> 
 def empreinte_regles(regles: list[Regle]) -> str:
     """Empreinte canonique (indépendante de l'ordre des lignes et de la mise en forme)."""
     h = hashlib.blake2b(digest_size=8)
-    for src, dst in sorted((r.source.replace(os.sep, "\\"), r.destination) for r in regles):
-        h.update(src.encode("utf-8", "surrogatepass") + b"\0" + dst.encode("utf-8") + b"\n")
+    for src, dst, rec in sorted((r.source.replace(os.sep, "\\"), r.destination, r.recuperer)
+                                for r in regles):
+        # Sans récupération, empreinte identique à celle de plan.py 1.5.
+        fin = b"\0R\n" if rec else b"\n"
+        h.update(src.encode("utf-8", "surrogatepass") + b"\0" + dst.encode("utf-8") + fin)
     return h.hexdigest()
 
 
@@ -1094,6 +1169,10 @@ def rendre_rapport(prep: Preparation, bilan: Bilan, avec_regen: bool, nom_regles
         w(f"Règles de rangement : **{len(prep.regles)}** (fichier `{scan._md(nom_regles)}`, empreinte "
           f"`{empreinte_regles(prep.regles)}`). Les fichiers qu'aucune règle ne couvre vont dans "
           f"`{NON_CLASSE}\\` (section 8).\n\n")
+        recup = [r for r in prep.regles if r.recuperer]
+        if recup:
+            w(f"**Récupérations** ({COL_RECUPERER} = oui) : {len(recup)} dossier(s) repris dans une "
+              "corbeille et copiés vers leur destination (section 8).\n\n")
 
     w("## 1. Décisions\n\n| Décision | Fichiers | Volume |\n|---|---:|---:|\n")
     for dec in (D_COPIER, D_REGEN, D_NON_PLANIFIE, D_ACCEPTE):
@@ -1201,6 +1280,8 @@ def _section_couverture(prep: Preparation, bilan: Bilan, w) -> None:
     for k, r in enumerate(prep.regles):
         lignes, nb, vol, regen = bilan.couverture.get(k, [0, 0, 0, 0])
         vide = " **(vide)**" if lignes == 0 else ""
+        if r.recuperer:
+            vide += " **(récupéré d'une corbeille)**"
         w(f"| {scan._md(r.source)}{vide} | {scan._md(r.destination)} | {nombre(nb)} | "
           f"{taille_lisible(vol)} | {taille_lisible(regen)} |\n")
     imbriquees = []

@@ -36,13 +36,13 @@ import journal_cmd
 import scan
 from scan import SUR, A_CONFIRMER, R_JEUX, nombre, sur, taille_lisible
 
-VERSION = "1.0"
+VERSION = "1.1"
 
 SEUIL_ABSENT_DEFAUT = 5.0          # % : en dessous, une unité « n'existe que » d'un côté
 SEUIL_UNITE = scan.SEUIL_UNITE     # 1 Go : unités plus petites non listées dans le rapport
 UNITES_MAX = 150                   # lignes par tableau d'unités dans le rapport (tout est dans le CSV)
 HORS_UNITE = "(hors unité)"
-NATURE_JEUX = "Jeux installés (à confirmer)"
+NATURE_JEUX = "Jeux installés (à confirmer, inventaire scan.py 2.3)"
 NATURE_A_CONFIRMER = "Autre « à confirmer »"
 INTERVALLE = 2.0
 
@@ -410,11 +410,17 @@ def rendre_rapport(c: Comparaison) -> str:
                 for d in ill:
                     w(f"- {_md(d) or '(racine)'}\n")
                 w("\n")
+    if c.a.info.get("scan") != c.b.info.get("scan"):
+        w(f"> **ATTENTION : versions du scan différentes** (A : scan.py {c.a.info.get('scan', '?')}, "
+          f"B : scan.py {c.b.info.get('scan', '?')}). Depuis scan.py 2.4, les jeux retirés sont hors "
+          "base : ils paraîtront absents d'un côté. Refaire le scan le plus ancien avant de conclure.\n\n")
     if c.meme_disque:
         w("> **Même disque des deux côtés** (même numéro de série, même racine) : la comparaison montre "
           "ce qui a changé entre les deux scans.\n\n")
     w("## 1. Les deux inventaires\n\n")
-    w("*Base* : fichiers non vides, hors régénérable « sûr » (jeux et autre « à confirmer » compris). "
+    w("*Base* : fichiers non vides, hors régénérable « sûr » (autre « à confirmer » compris ; depuis "
+      "scan.py 2.4, les jeux retirés sont « sûrs », donc hors base : ne comparer que deux inventaires "
+      "de la même version du scan). "
       "*Utile* : sans aucune étiquette de régénérable.\n\n")
     w("| | Racine | Scan | Disque | Statut | Fichiers | Volume | Base | Utile |\n"
       "|---|---|---|---|---|---:|---:|---:|---:|\n")

@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 
 import journal_cmd
 
-VERSION = "2.3"
+VERSION = "2.4"
 
 # --------------------------------------------------------------------------------------
 # Paramètres
@@ -156,6 +156,7 @@ R_IDE = "Réglages d'IDE (.idea, .vscode, .metadata…)"
 R_APPDATA = "Reste des AppData"
 R_PROGRAMDATA = "ProgramData d'une copie système"
 R_JEUX = "Jeux installés"
+R_JEUX_DONNEES = "Données de joueur sous un jeu installé"
 
 NOMS_REGEN_SURS = {
     "node_modules": R_NODE, "bower_components": R_NODE,
@@ -182,10 +183,23 @@ FICHIERS_REGEN = {"pagefile.sys", "hiberfil.sys", "swapfile.sys"}
 EXT_FICHIERS_REGEN = {"dmp"}
 # Jamais régénérables, quel que soit le contexte (l'étiquette héritée s'arrête là).
 NOMS_JAMAIS_REGEN = {".git", "windows.old"}
-# Jeux installés (« à confirmer ») : nom exact du dossier (minuscules, NFC). Décision du 18-19/11 :
-# ces jeux se réinstallent ; les jeux gardés (jeuGameJam2017, Jeux GameCube…) ne sont pas listés.
+# Jeux installés : nom exact du dossier (minuscules, NFC). Décisions du 18-19/11 et du 21/12 : ces
+# jeux se réinstallent, ils sont régénérables « sûrs » (scan 2.4 ; « à confirmer » jusqu'au 2.3).
+# Les jeux gardés (jeuGameJam2017, Jeux GameCube, Lichdom…) ne sont pas listés. Paradox Interactive :
+# retiré le 21/12 (contenu d'un client de jeux).
 NOMS_JEUX = {"steamlibrary", "steamapps", "battle.net", "riot games", "league of legends",
-             "galaxyclient", "total_war_arena", "osu!", "ubisoft game launcher", "edlaunch"}
+             "galaxyclient", "total_war_arena", "osu!", "ubisoft game launcher", "edlaunch",
+             "paradox interactive"}
+# Jeux gardés (décisions du 18-19/11 et du 21/12) : jamais étiquetés. Sous un jeu retiré (par exemple
+# installés dans SteamLibrary\steamapps\common\), ils sortent de son « sûr », comme .git.
+NOMS_JEUX_GARDES = {"jeugamejam2017", "jeux gamecube", "cdimages", "playstation", "pokémon gemme",
+                    "pokemon prism", "beebem", "peterpan", "jurassic park operation genesis",
+                    "garrytopper", "lichdom - battlemage", "lichdom", "dawn of war - soulstorm",
+                    "infestation survivor stories"}
+# Données de joueur sous un jeu retiré (sauvegardes, captures, replays) : elles ne se réinstallent
+# pas. Ces dossiers sortent du « sûr » de leur jeu et restent copiés (« à confirmer »), comme une île.
+NOMS_DONNEES_JOUEUR = {"userdata", "screenshots", "screenshot", "replays", "saves", "save",
+                       "savegames", "save games", "saved games"}
 # Noms trop banals seuls : il faut en plus un sous-dossier caractéristique.
 NOMS_JEUX_SOUS_DOSSIER = {"steam": ("steamapps",), "frontier": ("edlaunch", "elite dangerous")}
 
@@ -726,11 +740,11 @@ def _regle_regen(res: Resultat, d: Dossier, sous_appdata: bool) -> tuple[str, st
         return R_CACHE_APPLI, SUR
     nom_n = nom_marqueur(d.nom)
     if nom_n in NOMS_JEUX:
-        return R_JEUX, A_CONFIRMER
+        return R_JEUX, SUR
     if nom_n in NOMS_JEUX_SOUS_DOSSIER:
         attendus = NOMS_JEUX_SOUS_DOSSIER[nom_n]
         if any(nom_marqueur(res.dossiers[e].nom).startswith(attendus) for e in d.enfants):
-            return R_JEUX, A_CONFIRMER
+            return R_JEUX, SUR
     if nom == ".svn":
         return R_SVN, A_CONFIRMER
     if nom in NOMS_IDE:
@@ -740,26 +754,62 @@ def _regle_regen(res: Resultat, d: Dossier, sous_appdata: bool) -> tuple[str, st
     return None
 
 
+def _sous_appdata(res: Resultat) -> list[bool]:
+    """Pour chaque dossier : un de ses ancêtres s'appelle AppData."""
+    appdata = [False] * len(res.dossiers)
+    for i, d in enumerate(res.dossiers):
+        if d.parent is not None:
+            appdata[i] = appdata[d.parent] or res.dossiers[d.parent].nom.lower() == "appdata"
+    return appdata
+
+
+def _etiqueter_dossier(res: Resultat, i: int, appdata: list[bool]) -> None:
+    """Étiquette du dossier i, son parent étant déjà étiqueté."""
+    d = res.dossiers[i]
+    parent = res.dossiers[d.parent]
+    d.regen, d.regen_niveau = None, None
+    if d.nom.lower() in NOMS_JAMAIS_REGEN:
+        return
+    if parent.regen_niveau == SUR:
+        if parent.regen == R_JEUX and nom_marqueur(d.nom) in NOMS_JEUX_GARDES:
+            return      # jeu gardé installé sous un jeu retiré : copié, comme une île
+        if parent.regen == R_JEUX and nom_marqueur(d.nom) in NOMS_DONNEES_JOUEUR:
+            d.regen, d.regen_niveau = R_JEUX_DONNEES, A_CONFIRMER
+        else:
+            d.regen, d.regen_niveau = parent.regen, SUR
+        return
+    propre = _regle_regen(res, d, appdata[i])
+    if propre is not None:
+        d.regen, d.regen_niveau = propre
+    elif parent.regen_niveau == A_CONFIRMER:
+        d.regen, d.regen_niveau = parent.regen, A_CONFIRMER
+
+
 def etiqueter_regenerable(res: Resultat) -> None:
     """De la racine vers les feuilles (un parent a toujours un indice plus petit que ses enfants).
     Sous un dossier « sûr », tout est « sûr » ; sous un dossier « à confirmer », un enfant peut
-    devenir « sûr ». .git et Windows.old ne sont jamais régénérables."""
-    appdata = [False] * len(res.dossiers)   # un ancêtre s'appelle AppData
+    devenir « sûr ». .git et Windows.old ne sont jamais régénérables ; les données de joueur sous
+    un jeu retiré sortent de son « sûr » (« à confirmer »)."""
+    appdata = _sous_appdata(res)
     for i, d in enumerate(res.dossiers):
-        if d.parent is None:
-            continue
-        parent = res.dossiers[d.parent]
-        appdata[i] = appdata[d.parent] or parent.nom.lower() == "appdata"
-        if d.nom.lower() in NOMS_JAMAIS_REGEN:
-            continue
-        if parent.regen_niveau == SUR:
-            d.regen, d.regen_niveau = parent.regen, SUR
-            continue
-        propre = _regle_regen(res, d, appdata[i])
-        if propre is not None:
-            d.regen, d.regen_niveau = propre
-        elif parent.regen_niveau == A_CONFIRMER:
-            d.regen, d.regen_niveau = parent.regen, A_CONFIRMER
+        if d.parent is not None:
+            _etiqueter_dossier(res, i, appdata)
+
+
+def recuperer_dossier(res: Resultat, idx: int) -> None:
+    """Récupération nommée (plan.py 1.6, colonne « Récupérer ») : le dossier idx perd son étiquette
+    et ses descendants sont réétiquetés comme s'il n'était pas sous du régénérable (un
+    `node_modules` dedans reste « sûr »). Ne change que la mémoire du scan, jamais le disque."""
+    dossiers = res.dossiers
+    appdata = _sous_appdata(res)
+    dedans = [False] * len(dossiers)
+    dedans[idx] = True
+    dossiers[idx].regen, dossiers[idx].regen_niveau = None, None
+    for i in range(idx + 1, len(dossiers)):
+        p = dossiers[i].parent
+        if p is not None and dedans[p]:
+            dedans[i] = True
+            _etiqueter_dossier(res, i, appdata)
 
 
 def est_utile(d: Dossier) -> bool:

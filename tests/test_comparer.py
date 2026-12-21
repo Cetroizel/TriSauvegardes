@@ -45,7 +45,7 @@ def deux(tmp_path, monkeypatch):
     fichier(a / "Trié" / "Documents" / "Lettre.docx", 100)          # aussi sur B (casse différente)
     fichier(a / "Trié" / "Documents" / "copie" / "Lettre.docx", 100) # doublon interne de A
     fichier(a / "Trié" / "Vidéos" / "film.mkv", 1000)               # seulement sur A
-    fichier(a / "Trié" / "Jeux" / "SteamLibrary" / "jeu.pak", 500)  # jeu, seulement sur A
+    fichier(a / "Trié" / "Jeux" / "SteamLibrary" / "jeu.pak", 500)  # jeu retiré : sûr depuis scan 2.4, hors base
     fichier(a / "Trié" / "Documents" / unicodedata.normalize("NFD", "été.txt"), 20)  # sur B en NFC
     fichier(a / "Trié" / "Documents" / "vide.txt", 0)               # ignoré
     fichier(a / "Projet" / "node_modules" / "x.js", 77)             # régénérable sûr : hors base
@@ -70,20 +70,20 @@ def deux(tmp_path, monkeypatch):
 def test_comparaison_nominale(deux):
     c = comparer.comparer(deux.ia, deux.ib)
     ab, ba = c.ab, c.ba
-    # A : base = 100 + 100 + 1000 + 500 + 20 + 5 (le vide et node_modules exclus)
-    assert (ab.base_nb, ab.base_vol) == (6, 1725)
+    # A : base = 100 + 100 + 1000 + 20 + 5 (le vide, node_modules et le jeu retiré exclus)
+    assert (ab.base_nb, ab.base_vol) == (5, 1225)
     assert (ab.present_nb, ab.present_vol) == (3, 220)        # les deux Lettre.docx + été.txt
     assert ab.present_distinct == 120                         # Lettre.docx compté une fois
-    assert ab.absent_vol == 1505
-    assert ab.absent_par_nature[comparer.NATURE_JEUX] == [1, 500]
+    assert ab.absent_vol == 1005
+    assert comparer.NATURE_JEUX not in ab.absent_par_nature
     assert ab.absent_par_nature["Vidéos"] == [1, 1000]
-    assert ab.utile_vol == 1725 - 500
+    assert ab.utile_vol == 1225
     # B : base = 100 + 20 + 999 + 300
     assert (ba.base_vol, ba.present_vol, ba.absent_vol) == (1419, 120, 1299)
     # unités
     assert ab.unites[os.path.join("Trié", "Documents").replace(os.sep, "\\")] == [220, 220]
     assert ab.unites["Trié\\Vidéos"] == [1000, 0]
-    assert ab.unites["Trié\\Jeux"] == [500, 0]
+    assert "Trié\\Jeux" not in ab.unites
     assert ba.unites["PC IUT"] == [1119, 120]
     assert ba.unites["PC EntrepriseA"] == [300, 0]
     # structure finale : utile A (1225) + utile B (1419) ; sans doublons, Lettre et été une fois
@@ -99,8 +99,8 @@ def test_rapport_et_csv(deux, monkeypatch):
     md, cs = comparer.ecrire(c, deux.sortie)
     texte = open(md, encoding="utf-8").read()
     for attendu in ("## 1. Les deux inventaires", "## 2. A vers B", "## 3. B vers A", "## 4. Par unité",
-                    "## 5. Volume estimé", "contenu non vérifié", comparer.NATURE_JEUX,
-                    "**N'existe que sur A**", "- Trié\\Vidéos", "- PC EntrepriseA", "comparer.py v1.0"):
+                    "## 5. Volume estimé", "contenu non vérifié", "même version du scan",
+                    "**N'existe que sur A**", "- Trié\\Vidéos", "- PC EntrepriseA", "comparer.py v1.1"):
         assert attendu in texte, attendu
     assert "COMPARAISON PARTIELLE" not in texte
     with open(cs, encoding="utf-8-sig", newline="") as f:
@@ -326,3 +326,16 @@ def test_nature_et_base():
     assert not comparer.dans_la_base(1, f"sûr : {scan.R_NODE}")
     assert not comparer.dans_la_base(0, "")
     assert comparer.est_utile(1, "") and not comparer.est_utile(1, f"à confirmer : {scan.R_JEUX}")
+
+
+def test_versions_de_scan_differentes_avertissement(deux, monkeypatch):
+    """Relecture hostile du cycle 5b : un inventaire 2.3 face à un 2.4 est signalé en tête."""
+    monkeypatch.setattr(scan, "VERSION", "2.3")
+    ia = inventorier(deux.a, deux.sortie)
+    monkeypatch.undo()
+    c = comparer.comparer(ia, deux.ib)
+    md, cs = comparer.ecrire(c, deux.sortie)
+    assert "versions du scan différentes" in open(md, encoding="utf-8").read()
+    c = comparer.comparer(deux.ia, deux.ib)
+    md, cs = comparer.ecrire(c, deux.sortie)
+    assert "versions du scan différentes" not in open(md, encoding="utf-8").read()

@@ -39,7 +39,7 @@ import plan
 import scan
 from scan import chemin_long, est_dans, nombre, normaliser_racine, sur, taille_lisible
 
-VERSION = "1.1"
+VERSION = "1.2"
 
 DOSSIER_ETAT = "_TriSauvegardes"
 MARQUEUR = "copie.json"
@@ -50,6 +50,10 @@ TEMPORAIRE = "copie.partiel"
 REJETS = "rejets"
 PIECES = "pieces"
 VERROU = "verrou"
+# Destination d'un assemblage (cycle 5b) : un marqueur global et un dossier d'état par plan.
+MARQUEUR_ASSEMBLAGE = "assemblage.json"
+ASSEMBLAGE_COPIE = "assemblage.csv"
+PLANS = "plans"
 
 BLOC = 8 * 1024 * 1024
 ENTETE_JOURNAL = "# TriSauvegardes copie.py journal v1 ; plan sha256 "
@@ -441,8 +445,13 @@ def dossier_etat(dest: str) -> str:
     return os.path.join(dest, DOSSIER_ETAT)
 
 
-def lire_marqueur(dest: str) -> dict | None:
-    chemin = os.path.join(dossier_etat(dest), MARQUEUR)
+def etat_plan(dest: str, plan_sha: str) -> str:
+    """Dossier d'état d'un plan dans une destination d'assemblage."""
+    return os.path.join(dossier_etat(dest), PLANS, plan_sha[:16])
+
+
+def lire_marqueur(dest: str, etat: str | None = None, nom: str = MARQUEUR) -> dict | None:
+    chemin = os.path.join(etat or dossier_etat(dest), nom)
     if not os.path.exists(chemin):
         return None
     try:
@@ -455,13 +464,18 @@ def lire_marqueur(dest: str) -> dict | None:
                 m = json.load(f)
         except (OSError, ValueError):
             raise Refus(f"Marqueur {chemin} illisible : {e}") from None
-    if not isinstance(m, dict) or "plan_sha256" not in m:
+    cle_attendue = "plan_sha256" if nom == MARQUEUR else "sha_ensemble"
+    if not isinstance(m, dict) or cle_attendue not in m:
         raise Refus(f"Marqueur {chemin} invalide.")
     return m
 
 
-def ecrire_marqueur(dest: str, m: dict) -> None:
-    final = os.path.join(dossier_etat(dest), MARQUEUR)
+def lire_marqueur_assemblage(dest: str) -> dict | None:
+    return lire_marqueur(dest, nom=MARQUEUR_ASSEMBLAGE)
+
+
+def ecrire_marqueur(dest: str, m: dict, etat: str | None = None, nom: str = MARQUEUR) -> None:
+    final = os.path.join(etat or dossier_etat(dest), nom)
     temp = final + ".tmp"
     with open(temp, "w", encoding="utf-8", newline="\n") as f:
         json.dump(m, f, ensure_ascii=False, indent=1, sort_keys=True)
@@ -899,9 +913,13 @@ def bloquants(c: Controle, excs: dict) -> list:
 
 
 def controler(plan_csv: str, source: str, destination: str | None, sortie: str,
-              exceptions: str | None = None, afficher=print) -> int:
+              exceptions: str | None = None, afficher=print, assemblage: str | None = None) -> int:
     journal_cmd.proteger(normaliser_racine(source))
     info = lire_plan(plan_csv)
+    ia = None
+    if assemblage:
+        ia = lire_assemblage(assemblage)
+        _controler_assemblage(ia, info)
     source, ident_src = verifier_source(source, info)
     if est_dans(sortie, source):
         raise Refus("Le dossier des rapports est sur le disque source : refusé.")
@@ -919,10 +937,24 @@ def controler(plan_csv: str, source: str, destination: str | None, sortie: str,
         ident_dest = identite_volume(cible)
         bloc = taille_bloc(cible)
         besoin = sum(-(-e.taille // bloc) * bloc for e in iterer_copier(info.chemin))
+        autres = ""
+        if ia is not None:   # place de TOUS les plans de l'assemblage, lus sur le PC
+            for chemin, sha, _i, n, v in ia.plans:
+                if sha == info.sha256:
+                    continue
+                if not os.path.isfile(chemin) or sha256_fichier(chemin) != sha:
+                    raise Refus(f"Plan de l'assemblage introuvable ou changé : {chemin}. Il faut "
+                                "tous les plans pour calculer la place.")
+                b_autre = sum(-(-e.taille // bloc) * bloc for e in iterer_copier(chemin))
+                besoin += b_autre
+                autres += (f"- Autre plan de l'assemblage : `{_md(os.path.basename(chemin))}`, "
+                           f"{nombre(n)} fichiers, {taille_lisible(b_autre)} sur ce disque\n")
         usage = disk_usage(cible)
         il_faut = int(besoin * (1 + MARGE_PLACE)) + PLACE_MIN
         place = (f"\n## Destination envisagée\n\n{_bloc_volume('Destination', ident_dest)}"
-                 f"- Taille du disque : {taille_lisible(usage.total)} ; blocs de {nombre(bloc)} o\n"
+                 + (f"- **Assemblage** `{ia.sha_ensemble[:16]}…` : place comptée pour les "
+                    f"{len(ia.plans)} plans\n" + autres if ia is not None else "")
+                 + f"- Taille du disque : {taille_lisible(usage.total)} ; blocs de {nombre(bloc)} o\n"
                  f"- Il faut {taille_lisible(il_faut)} (marge comprise), il y a {taille_lisible(usage.free)} "
                  f"de libre : **{'ça passe' if usage.free >= il_faut else 'PLACE INSUFFISANTE'}**.\n"
                  + ("- **Système de fichiers refusé** (NTFS ou exFAT attendu).\n"
@@ -1005,7 +1037,8 @@ class Noms:
 
 class Copieur:
     def __init__(self, source: str, dest: str, ident_src: dict, ident_dest: dict, info: InfoPlan,
-                 journal: Journal, exceptions: dict, afficher):
+                 journal: Journal, exceptions: dict, afficher, etat: str | None = None,
+                 multi: bool = False):
         self.source = source
         self.dest = dest
         self.ident_src = ident_src
@@ -1015,7 +1048,8 @@ class Copieur:
         self.exceptions_utilisees: set = set()
         self.n_exceptions: set = set()
         self.afficher = afficher
-        self.etat = dossier_etat(dest)
+        self.etat = etat or dossier_etat(dest)
+        self.multi = multi               # destination d'assemblage : jamais toucher un fichier inconnu
         self.temp = chemin_long(os.path.join(self.etat, EN_COURS, TEMPORAIRE))
         self.rejets = os.path.join(self.etat, REJETS)
         self.horo = _horodatage()
@@ -1117,7 +1151,11 @@ class Copieur:
                 dst = chemin_cible(self.dest, e.parts)
                 parent, nom = os.path.split(dst)
                 if os.path.isfile(dst) and not os.path.islink(dst) and self.noms.contient(parent, nom):
-                    self.mettre_a_lecart(dst, e.n)      # copie non prouvée : hors de l'arbre rangé
+                    if self.multi:   # assemblage : un fichier inconnu n'est jamais déplacé
+                        journal_cmd.consigner(f"exception : fichier présent laissé en place : {sur(dst)}")
+                        self.b.exceptions_presentes = getattr(self.b, "exceptions_presentes", 0) + 1
+                    else:
+                        self.mettre_a_lecart(dst, e.n)      # copie non prouvée : hors de l'arbre rangé
                 return
         src = chemin_source(self.source, e.rel)
         dst = chemin_cible(self.dest, e.parts)
@@ -1177,6 +1215,12 @@ class Copieur:
             if msg:
                 self.b.dates_ko.append(e)
             self.b.adoptes += 1
+            return True
+        if self.multi:
+            # Destination d'assemblage : un fichier au contenu différent peut venir d'un autre plan.
+            # Jamais déplacé : échec « collision », à regarder (l'assemblage aurait dû l'empêcher).
+            self._echec_collision(e, "un fichier au contenu différent occupe déjà la cible "
+                                     "(autre plan de l'assemblage ?)")
             return True
         self.mettre_a_lecart(dst, e.n)
         return False
@@ -1375,24 +1419,53 @@ def _etat_vierge(etat: str) -> bool:
     return True
 
 
-def _preparer_destination(dest: str, source: str, info: InfoPlan) -> tuple[dict | None, dict]:
-    """Contrôles de la destination, sans rien écrire. Renvoie (marqueur existant ou None, identité)."""
+def _preparer_destination(dest: str, source: str, info: InfoPlan,
+                          ia=None) -> tuple[dict | None, dict, str, dict | None]:
+    """Contrôles de la destination, sans rien écrire. Renvoie (marqueur du plan existant ou None,
+    identité, dossier d'état du plan, marqueur d'assemblage existant ou None). `ia` : assemblage
+    (InfoAssemblage) pour une destination qui réunit plusieurs plans (cycle 5b)."""
     if est_dans(dest, source) or est_dans(source, dest):
         raise Refus("La destination et la source se contiennent : refusé.")
     if os.path.lexists(dest) and not os.path.isdir(dest):
         raise Refus(f"La destination existe et n'est pas un dossier : {dest}")
-    marqueur = None
+    marqueur = m_ass = None
+    etat = dossier_etat(dest) if ia is None else etat_plan(dest, info.sha256)
     if os.path.isdir(dest):
-        marqueur = lire_marqueur(dest)
-        if marqueur is not None:
-            if marqueur.get("plan_sha256") != info.sha256:
-                raise Refus("Cette destination a été remplie avec un AUTRE plan : refusé. "
+        m_ass = lire_marqueur_assemblage(dest) if os.path.isdir(dossier_etat(dest)) else None
+        m_racine = lire_marqueur(dest) if os.path.isdir(dossier_etat(dest)) else None
+        if ia is None and m_ass is not None:
+            raise Refus("Cette destination réunit plusieurs plans (assemblage) : relancer avec "
+                        "--assemblage et le fichier d'assemblage.")
+        if ia is not None and m_racine is not None:
+            raise Refus("Cette destination a été remplie avec un seul plan, sans assemblage : refusé. "
+                        "Choisir un dossier neuf.")
+        if ia is None:
+            marqueur = m_racine
+            if marqueur is not None:
+                if marqueur.get("plan_sha256") != info.sha256:
+                    raise Refus("Cette destination a été remplie avec un AUTRE plan : refusé. "
+                                "Choisir un dossier neuf.")
+            else:
+                contenu = os.listdir(dest)
+                autres = [x for x in contenu if x != DOSSIER_ETAT]
+                if autres or (contenu and not _etat_vierge(dossier_etat(dest))):
+                    raise Refus("La destination n'est pas vide et ne vient pas de ce plan : refusé. "
+                                "Choisir un dossier neuf (ou vide).")
+        elif m_ass is not None:
+            if m_ass.get("sha_ensemble") != ia.sha_ensemble:
+                raise Refus("Cette destination a été commencée avec un AUTRE assemblage : refusé. "
                             "Choisir un dossier neuf.")
+            if os.path.isdir(etat):
+                marqueur = lire_marqueur(dest, etat=etat)
+                if marqueur is None and not _etat_vierge(etat):
+                    raise Refus(f"Le dossier d'état de ce plan ({etat}) existe sans marqueur : refusé.")
+                if marqueur is not None and marqueur.get("plan_sha256") != info.sha256:
+                    raise Refus("Le dossier d'état de ce plan appartient à un AUTRE plan : refusé.")
         else:
             contenu = os.listdir(dest)
             autres = [x for x in contenu if x != DOSSIER_ETAT]
-            if autres or (contenu and not _etat_vierge(dossier_etat(dest))):
-                raise Refus("La destination n'est pas vide et ne vient pas de ce plan : refusé. "
+            if autres or (contenu and not _etat_vierge_assemblage(dossier_etat(dest))):
+                raise Refus("La destination n'est pas vide et ne vient pas de cet assemblage : refusé. "
                             "Choisir un dossier neuf (ou vide).")
     parent = dest if os.path.isdir(dest) else os.path.dirname(dest)
     if not os.path.isdir(parent):
@@ -1400,10 +1473,91 @@ def _preparer_destination(dest: str, source: str, info: InfoPlan) -> tuple[dict 
     ident = identite_volume(parent)
     if "erreur" in ident:
         raise Refus(f"Disque de destination non identifié : {ident['erreur']}")
-    if marqueur is not None and ident["serie"] != marqueur.get("destination", {}).get("serie"):
-        raise Refus("Ce dossier a été commencé sur un AUTRE disque, puis copié ici : ce n'est pas "
-                    "une reprise. Choisir un dossier neuf (la 2ᵉ copie se fait depuis la source).")
-    return marqueur, ident
+    for m in (marqueur, m_ass):
+        if m is not None and ident["serie"] != m.get("destination", {}).get("serie"):
+            raise Refus("Ce dossier a été commencé sur un AUTRE disque, puis copié ici : ce n'est pas "
+                        "une reprise. Choisir un dossier neuf (la 2ᵉ copie se fait depuis la source).")
+    return marqueur, ident, etat, m_ass
+
+
+def _etat_vierge_assemblage(etat: str) -> bool:
+    """Comme _etat_vierge, pour la racine d'état d'un assemblage : en plus, le dossier plans\
+    (dont chaque sous-dossier est lui-même vierge) et la copie partielle de l'assemblage."""
+    try:
+        for d in os.scandir(etat):
+            if d.name == PLANS and d.is_dir(follow_symlinks=False):
+                if not all(x.is_dir(follow_symlinks=False) and _etat_vierge(x.path)
+                           for x in os.scandir(d.path)):
+                    return False
+            elif d.name in (MARQUEUR_ASSEMBLAGE + ".tmp", ASSEMBLAGE_COPIE + ".partiel"):
+                continue
+            elif d.name not in ELEMENTS_ETAT_VIERGE:
+                return False
+            elif d.name in (EN_COURS, REJETS):
+                if not d.is_dir(follow_symlinks=False) or [x for x in os.listdir(d.path)
+                                                            if x != TEMPORAIRE]:
+                    return False
+    except OSError:
+        return False
+    return True
+
+
+def lire_assemblage(chemin: str):
+    import assembler      # import tardif : assembler.py importe copie.py
+    try:
+        return assembler.lire_assemblage(chemin)
+    except assembler.Refus as e:
+        raise Refus(str(e)) from None
+
+
+def _recontroler_collisions(dest: str, info: InfoPlan, ia) -> None:
+    """Double protection, sous le verrou : refait le contrôle d'assembler.py entre ce plan et les
+    plans de l'assemblage déjà commencés dans la destination. Leur plan est pris dans leur copie
+    locale, sinon au chemin noté dans l'assemblage, toujours à la même empreinte ; sinon refus."""
+    import assembler
+    racine = os.path.join(dossier_etat(dest), PLANS)
+    connus = {p[1][:16]: p for p in ia.plans}
+    presents = sorted(os.listdir(racine)) if os.path.isdir(racine) else []
+    inconnus = [d for d in presents if d not in connus]
+    if inconnus:
+        raise Refus(f"Dossier d'état inconnu de l'assemblage dans {racine} : {', '.join(inconnus)} : refusé.")
+    a_controler = []
+    for d in presents:
+        chemin_pc, sha = connus[d][0], connus[d][1]
+        etat = os.path.join(racine, d)
+        if sha == info.sha256 or lire_marqueur(dest, etat=etat) is None:
+            continue          # ce plan, ou un plan dont le démarrage n'a rien écrit
+        local = os.path.join(etat, PLAN_COPIE)
+        if os.path.isfile(local) and sha256_fichier(local) == sha:
+            a_controler.append(local)
+        elif os.path.isfile(chemin_pc) and sha256_fichier(chemin_pc) == sha:
+            a_controler.append(chemin_pc)
+        else:
+            raise Refus(f"Plan déjà commencé ({sha[:16]}…) introuvable : ni sa copie dans la destination "
+                        f"ni {chemin_pc} n'ont la bonne empreinte. Contrôle des collisions impossible : "
+                        "refusé.")
+    if a_controler:
+        try:
+            a = assembler.assembler([info.chemin] + a_controler)
+        except assembler.Refus as e:
+            raise Refus(f"Contrôle des collisions avec les plans déjà copiés : {e}") from None
+        if a.statut != "COMPLET":
+            raise Refus("Ce plan se recouvre avec un plan déjà copié dans cette destination "
+                        f"({sum(a.nb_collisions.values())} collisions) : refusé. L'assemblage a "
+                        "peut-être été modifié à la main.")
+
+
+def _controler_assemblage(ia, info: InfoPlan) -> None:
+    if ia.statut != "COMPLET":
+        raise Refus("Assemblage INCOMPLET (des plans se recouvrent) : refusé. Corriger les règles, "
+                    "refaire les plans et l'assemblage.")
+    shas = [p[1] for p in ia.plans]
+    if info.sha256 not in shas:
+        raise Refus("Ce plan ne fait pas partie de l'assemblage (son empreinte n'y figure pas) : "
+                    "refusé. Refaire l'assemblage avec ce plan.")
+    ident = next(p[2] for p in ia.plans if p[1] == info.sha256)
+    if ident != info.identite:
+        raise Refus("L'assemblage ne note pas le même disque que le plan : refusé.")
 
 
 def _volume_lisible(ident: dict, chemin: str) -> str:
@@ -1417,9 +1571,13 @@ def _volume_lisible(ident: dict, chemin: str) -> str:
 
 def copier(plan_csv: str, source: str, dest: str, sortie: str, exceptions: str | None = None,
            joindre: list | None = None, accepter_source_inscriptible: bool = False,
-           afficher=print, entree=input, confirmer: bool = True) -> int:
+           afficher=print, entree=input, confirmer: bool = True, assemblage: str | None = None) -> int:
     journal_cmd.proteger(normaliser_racine(source))
     info = lire_plan(plan_csv)
+    ia = None
+    if assemblage:
+        ia = lire_assemblage(assemblage)
+        _controler_assemblage(ia, info)
     source, ident_src = verifier_source(source, info)
     dest = normaliser_racine(dest)
     if est_dans(sortie, source):
@@ -1432,14 +1590,16 @@ def copier(plan_csv: str, source: str, dest: str, sortie: str, exceptions: str |
                     "diskpart (voir LISEZMOI, « Mettre la source en lecture seule »), le débrancher et "
                     "le rebrancher, puis relancer. Sans cela, Windows ou l'antivirus pourraient y "
                     "écrire ou y supprimer des fichiers pendant la copie.")
-    marqueur, ident_dest = _preparer_destination(dest, source, info)
+    marqueur, ident_dest, etat_p, m_ass = _preparer_destination(dest, source, info, ia)
+    if ia is not None and est_dans(assemblage, source):
+        raise Refus("Le fichier d'assemblage est sur le disque source : refusé.")
     if ident_dest["serie"] == ident_src["serie"]:
         raise Refus("La destination est sur le même volume que la source : refusé.")
     if _fs_refuse(ident_dest.get("fs", "")):
         raise Refus(f"Système de fichiers de la destination refusé ({ident_dest.get('fs')}) : "
                     "utiliser un disque NTFS ou exFAT.")
     if marqueur is not None:
-        plan_local = os.path.join(dossier_etat(dest), PLAN_COPIE)
+        plan_local = os.path.join(etat_p, PLAN_COPIE)
         if os.path.isfile(plan_local) and sha256_fichier(plan_local) != info.sha256:
             raise Refus(f"La copie du plan dans {DOSSIER_ETAT}\\ a changé : refusé.")
         if marqueur.get("source", {}).get("serie") != ident_src["serie"]:
@@ -1461,7 +1621,7 @@ def copier(plan_csv: str, source: str, dest: str, sortie: str, exceptions: str |
         raise Refus(f"{len(bl)} fichiers absents, changés ou illisibles depuis le plan : rien n'a été "
                     f"écrit. Refaire le plan, ou les accepter par --exceptions. Détail : {chemin}")
 
-    journal_chemin = os.path.join(dossier_etat(dest), JOURNAL)
+    journal_chemin = os.path.join(etat_p, JOURNAL)
     apercu = Journal(journal_chemin, info.sha256, info.n_lignes)
     apercu.charger()                       # lecture seule, pour le récapitulatif
     bloc = taille_bloc(dest if os.path.isdir(dest) else os.path.dirname(dest))
@@ -1479,6 +1639,9 @@ def copier(plan_csv: str, source: str, dest: str, sortie: str, exceptions: str |
     afficher("")
     afficher("Récapitulatif :")
     afficher(f"  Plan        : {info.chemin} ({info.statut})")
+    if ia is not None:
+        afficher(f"  Assemblage  : {ia.chemin} ({len(ia.plans)} plans ; "
+                 + ("destination déjà commencée" if m_ass else "nouvelle destination") + ")")
     afficher(f"  Source      : {source} — {_volume_lisible(ident_src, source)}"
              + (", lecture seule" if ident_src.get("lecture_seule") else ", INSCRIPTIBLE (accepté pour essai)"))
     afficher(f"  Destination : {dest} — {_volume_lisible(ident_dest, parent)}")
@@ -1496,24 +1659,55 @@ def copier(plan_csv: str, source: str, dest: str, sortie: str, exceptions: str |
             return 1
 
     # --- à partir d'ici, on écrit (dans la destination seulement)
-    etat = dossier_etat(dest)
+    racine_etat = dossier_etat(dest)
+    etat = etat_p
     os.makedirs(os.path.join(etat, EN_COURS), exist_ok=True)
     os.makedirs(os.path.join(etat, REJETS), exist_ok=True)
-    verrou = Verrou.prendre(os.path.join(etat, VERROU))
+    verrou = Verrou.prendre(os.path.join(racine_etat, VERROU))
     debut = horloge()
     copieur = None
     journal = Journal(journal_chemin, info.sha256, info.n_lignes)
     try:
+        if ia is not None and m_ass is None:
+            autres = [x for x in os.listdir(dest) if x != DOSSIER_ETAT]
+            if autres or not _etat_vierge_assemblage(racine_etat) or lire_marqueur_assemblage(dest):
+                raise Refus("La destination s'est remplie entre-temps : refusé.")
+            m_ass = {"version": 2, "outil": f"copie.py {VERSION}", "sha_ensemble": ia.sha_ensemble,
+                     "assemblage_sha256": ia.sha256, "plans": [p[1] for p in ia.plans],
+                     "destination": ident_dest,
+                     "cree": _dt.datetime.now().isoformat(timespec="seconds"),
+                     "derniere_verification": None, "derniere_comparaison": None}
+            ecrire_marqueur(dest, m_ass, nom=MARQUEUR_ASSEMBLAGE)
+        if ia is not None:
+            _recontroler_collisions(dest, info, ia)     # sous le verrou
+            ass_local = os.path.join(racine_etat, ASSEMBLAGE_COPIE)
+            if not os.path.isfile(ass_local):
+                partiel = ass_local + ".partiel"
+                try:
+                    os.remove(partiel)
+                except FileNotFoundError:
+                    pass
+                with open(ia.chemin, "rb") as fi, open(partiel, "xb") as fo:
+                    shutil.copyfileobj(fi, fo, BLOC)
+                renommer_sans_ecraser(partiel, ass_local)
+            if lire_assemblage(ass_local).sha_ensemble != ia.sha_ensemble:
+                raise ArretDestination("la copie de l'assemblage dans la destination est fausse")
+            m_ass["derniere_verification"] = None   # toute copie invalide la vérification d'ensemble
+            m_ass["derniere_comparaison"] = None
+            ecrire_marqueur(dest, m_ass, nom=MARQUEUR_ASSEMBLAGE)
         if marqueur is None:
             autres = [x for x in os.listdir(dest) if x != DOSSIER_ETAT]
-            if autres or not _etat_vierge(etat):
+            if (ia is None and (autres or not _etat_vierge(etat))) or \
+                    (ia is not None and (not _etat_vierge(etat) or lire_marqueur(dest, etat=etat))):
                 raise Refus("La destination s'est remplie entre-temps : refusé.")
             marqueur = {"version": 1, "outil": f"copie.py {VERSION}", "plan_sha256": info.sha256,
                         "plan_statut": info.statut, "plan_identite": info.identite,
                         "source": ident_src, "destination": ident_dest,
                         "cree": _dt.datetime.now().isoformat(timespec="seconds"),
                         "derniere_verification": None}
-            ecrire_marqueur(dest, marqueur)    # tout de suite : une reprise reconnaîtra la destination
+            if ia is not None:
+                marqueur["assemblage"] = ia.sha_ensemble
+            ecrire_marqueur(dest, marqueur, etat=etat)   # tout de suite : une reprise la reconnaîtra
         plan_local = os.path.join(etat, PLAN_COPIE)
         if not os.path.isfile(plan_local):
             partiel = plan_local + ".partiel"
@@ -1537,9 +1731,9 @@ def copier(plan_csv: str, source: str, dest: str, sortie: str, exceptions: str |
         marqueur["exceptions"] = sorted(excs.values())
         if accepter_source_inscriptible and not ident_src.get("lecture_seule"):
             marqueur["source_inscriptible_acceptee"] = True
-        ecrire_marqueur(dest, marqueur)
+        ecrire_marqueur(dest, marqueur, etat=etat)
         for j in joindre or []:
-            pieces = os.path.join(etat, PIECES)
+            pieces = os.path.join(racine_etat, PIECES)
             sha_j = sha256_fichier(j)
             deja = os.path.isdir(pieces) and any(
                 sha256_fichier(os.path.join(pieces, x)) == sha_j for x in os.listdir(pieces)
@@ -1550,7 +1744,8 @@ def copier(plan_csv: str, source: str, dest: str, sortie: str, exceptions: str |
         info_local = InfoPlan(**{**info.__dict__, "chemin": plan_local})
         journal.charger()                  # relu sous verrou : c'est lui qui fait foi
         journal.ouvrir()
-        copieur = Copieur(source, dest, ident_src, ident_dest, info_local, journal, excs, afficher)
+        copieur = Copieur(source, dest, ident_src, ident_dest, info_local, journal, excs, afficher,
+                          etat=etat, multi=ia is not None)
         copieur._supprimer_temp()
         copieur.temp_present = False
         fait = 0
@@ -1741,6 +1936,8 @@ def verifier(dest: str, sortie: str, apres_ejection: bool = False, comparer: str
              exceptions: str | None = None, afficher=print) -> int:
     dest = normaliser_racine(dest)
     journal_cmd.proteger(None)
+    if os.path.isdir(dossier_etat(dest)) and lire_marqueur_assemblage(dest) is not None:
+        return _verifier_assemblage(dest, sortie, apres_ejection, comparer, exceptions, afficher)
     marqueur = lire_marqueur(dest)
     if marqueur is None:
         raise Refus(f"{dest} n'est pas une destination de copie.py (pas de marqueur).")
@@ -1771,8 +1968,202 @@ def verifier(dest: str, sortie: str, apres_ejection: bool = False, comparer: str
         verrou.liberer()
 
 
+TENU = object()   # verrou de l'autre destination déjà pris par l'appelant
+ORDRE_GRAVITE = ["INTERROMPUE", "ARRÊTÉE", "INCOMPLÈTE", "VÉRIFIÉE (CACHE POSSIBLE)",
+                 "COMPLET AVEC RÉSERVES", "COMPLET"]
+
+
+def _verifier_assemblage(dest, sortie, apres_ejection, comparer, exceptions, afficher) -> int:
+    """Destination d'un assemblage (cycle 5b) : chaque plan est vérifié comme une destination
+    simple, dans son dossier d'état ; les fichiers en trop sont cherchés une fois, avec les cibles
+    de tous les plans. COMPLET seulement si TOUS les plans sont copiés et vérifiés."""
+    if exceptions:
+        raise Refus("Destination d'assemblage : les exceptions sont celles notées à la copie de "
+                    "chaque plan ; --exceptions n'est pas accepté ici.")
+    m_ass = lire_marqueur_assemblage(dest)
+    ident_dest = identite_volume(dest)
+    if ident_dest.get("serie") != m_ass.get("destination", {}).get("serie"):
+        raise Refus("Ce dossier a été copié depuis un autre disque (numéro de série différent de celui "
+                    "de sa création) : ce n'est pas une copie faite par copie.py ici.")
+    racine_etat = dossier_etat(dest)
+    ass_local = os.path.join(racine_etat, ASSEMBLAGE_COPIE)
+    if not os.path.isfile(ass_local):
+        raise Refus(f"La copie de l'assemblage dans {DOSSIER_ETAT}\\ manque : refusé.")
+    ia = lire_assemblage(ass_local)
+    if (ia.sha_ensemble != m_ass["sha_ensemble"] or [p[1] for p in ia.plans] != m_ass.get("plans")
+            or ia.sha256 != m_ass.get("assemblage_sha256") or ia.statut != "COMPLET"):
+        raise Refus(f"La copie de l'assemblage dans {DOSSIER_ETAT}\\ a changé : refusé.")
+    m_autre = autre_etat_racine = None
+    if comparer:
+        comparer = normaliser_racine(comparer)
+        m_autre = (lire_marqueur_assemblage(comparer) if os.path.isdir(dossier_etat(comparer))
+                   else None)
+        autre_etat_racine = dossier_etat(comparer)
+    tol = tolerance_date(m_ass.get("destination", {}).get("fs", ""))
+    verrou = Verrou.prendre(os.path.join(racine_etat, VERROU))
+    verrou_autre = None
+    if comparer and m_autre is not None:
+        try:   # tenu pendant TOUTE la comparaison : l'autre destination ne change pas entre deux plans
+            verrou_autre = Verrou.prendre(os.path.join(autre_etat_racine, VERROU))
+        except BaseException:
+            verrou.liberer()
+            raise
+    statuts, finals, codes = {}, {}, {}
+    en_trop, trop_incomplet = [], ""
+    horo = _horodatage()
+    interrompu = False
+    arret = ""
+    try:
+        m_ass["derniere_verification"] = {"statut": "EN COURS",
+                                          "date": _dt.datetime.now().isoformat(timespec="seconds")}
+        m_ass["derniere_comparaison"] = None
+        ecrire_marqueur(dest, m_ass, nom=MARQUEUR_ASSEMBLAGE)
+        cles: set = set()
+        for k, (chemin, sha, _ident, n, _v) in enumerate(ia.plans, start=1):
+            etat = etat_plan(dest, sha)
+            marqueur = lire_marqueur(dest, etat=etat) if os.path.isdir(etat) else None
+            afficher(f"Plan {k}/{len(ia.plans)} (`{sha[:16]}…`, {os.path.basename(chemin)}) :")
+            if marqueur is None:
+                statuts[sha] = finals[sha] = "NON COPIÉ"
+                afficher("  NON COPIÉ")
+                continue
+            if marqueur.get("plan_sha256") != sha or marqueur.get("assemblage") != ia.sha_ensemble:
+                raise Refus(f"Le dossier d'état {etat} ne correspond pas à ce plan ou à cet "
+                            "assemblage : refusé.")
+            plan_local = os.path.join(etat, PLAN_COPIE)
+            if not os.path.isfile(plan_local) or sha256_fichier(plan_local) != sha:
+                raise Refus(f"La copie du plan {sha[:16]}… dans {DOSSIER_ETAT}\\ manque ou a changé : "
+                            "refusé.")
+            info = lire_plan(plan_local)
+            for e in iterer_copier(plan_local):
+                cles.add(plan.cle(e.cible))
+            excs = {_cle_rel(x): x for x in marqueur.get("exceptions", [])}
+            marqueur["derniere_verification"] = {"statut": "EN COURS",
+                                                 "date": _dt.datetime.now().isoformat(timespec="seconds")}
+            marqueur["derniere_comparaison"] = None
+            ecrire_marqueur(dest, marqueur, etat=etat)
+            c_etat = os.path.join(autre_etat_racine, PLANS, sha[:16]) if comparer else None
+            c_verrou = TENU if comparer else None
+            avec_comparaison = comparer if (m_autre is not None
+                                            and m_autre.get("sha_ensemble") == ia.sha_ensemble) else None
+            code = _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_dest, tol,
+                                         apres_ejection, avec_comparaison, sortie, afficher,
+                                         en_trop_par_appelant=True, comparer_etat=c_etat,
+                                         comparer_verrou=c_verrou)
+            codes[sha] = code
+            try:
+                m = lire_marqueur(dest, etat=etat)
+            except (Refus, OSError):
+                m = None
+            if m is None:            # destination débranchée en route
+                statuts[sha] = finals[sha] = "ARRÊTÉE"
+                arret = "la destination ne répond plus"
+                break
+            statuts[sha] = (m.get("derniere_verification") or {}).get("statut", "?")
+            finals[sha] = (m.get("derniere_comparaison") or {}).get("statut", statuts[sha])
+            if code == 130:
+                interrompu = True
+                break
+            if statuts[sha] == "ARRÊTÉE":
+                arret = "un plan s'est arrêté (destination ou journal)"
+                break
+        if not interrompu and not arret:
+            try:
+                for r in _parcourir_fichiers(dest, DOSSIER_ETAT):
+                    if plan.cle(r) not in cles:
+                        en_trop.append(r)
+            except OSError as ex:
+                trop_incomplet = f"liste des fichiers en trop incomplète : {ex}"
+    except KeyboardInterrupt:
+        interrompu = True
+    finally:
+        try:
+            statut = _statut_ensemble(statuts, ia, interrompu)
+            if arret and not interrompu:
+                statut = "ARRÊTÉE"
+            final = statut
+            raisons = []
+            if comparer and not interrompu:
+                if m_autre is None:
+                    raisons.append("l'autre dossier n'est pas une destination d'assemblage")
+                elif m_autre.get("sha_ensemble") != ia.sha_ensemble:
+                    raisons.append("l'autre destination vient d'un autre assemblage")
+                if not statut.startswith("COMPLET"):
+                    raisons.append("cette destination n'est pas COMPLÈTE")
+                if any(not str(finals.get(p[1], "")).startswith("PROUVÉE") for p in ia.plans):
+                    raisons.append("au moins un plan n'est pas PROUVÉ")
+                if raisons:
+                    final = "NON PROUVÉE"
+                else:
+                    final = ("PROUVÉE AVEC RÉSERVES" if any("RÉSERVES" in finals[p[1]] for p in ia.plans)
+                             else "PROUVÉE")
+            m_ass["derniere_verification"] = {
+                "date": _dt.datetime.now().isoformat(timespec="seconds"), "statut": statut,
+                "apres_ejection": apres_ejection, "plans": statuts, "en_trop": len(en_trop)}
+            if comparer and not interrompu:
+                m_ass["derniere_comparaison"] = {"date": m_ass["derniere_verification"]["date"],
+                                                 "statut": final, "autre": os.path.abspath(comparer)}
+            try:
+                ecrire_marqueur(dest, m_ass, nom=MARQUEUR_ASSEMBLAGE)
+            except OSError as ex:     # destination débranchée : le rapport sur le PC est écrit quand même
+                arret = arret or f"marqueur d'ensemble non écrit : {ex}"
+                statut = final = "ARRÊTÉE"
+        finally:
+            verrou.liberer()
+            if verrou_autre is not None:
+                verrou_autre.liberer()
+    if en_trop:
+        try:
+            _ecrire_exclusif(racine_etat, f"verification_ensemble_{horo}", ".csv",
+                             "Type;Chemin;Détail\n" + "".join(
+                                 f"en trop;{sur(r)};présent mais absent des plans (non supprimé)\n"
+                                 for r in en_trop))
+        except OSError:
+            pass
+    lignes = "".join(f"| `{sha[:16]}…` | {_md(os.path.basename(ch))} | {statuts.get(sha, '—')} | "
+                     f"{finals.get(sha, '—') if comparer else '—'} |\n" for ch, sha, *_ in ia.plans)
+    texte = (f"# Vérification d'une destination d'assemblage\n\n> **{final}**"
+             + (f" — {_md(arret)}" if arret else "") + "\n\n"
+             f"*copie.py v{VERSION} — {_dt.datetime.now():%d/%m/%Y %H:%M}.*\n\n"
+             f"- Destination : `{_md(dest)}`\n" + _bloc_volume("Volume", ident_dest)
+             + f"- Assemblage : `{ia.sha_ensemble[:16]}…`, {len(ia.plans)} plans\n"
+             f"- Disque éjecté puis rebranché avant la vérification : **{'oui' if apres_ejection else 'NON'}**\n\n"
+             "## Plans\n\n| Plan | Fichier | Vérification | Comparaison |\n|---|---|---|---|\n" + lignes
+             + "\nChaque plan a son propre rapport `verification_*.md` (copies fausses, absentes…).\n\n"
+             + (f"## Comparaison avec `{_md(comparer)}`\n\n" + ("".join(f"- {r}\n" for r in raisons)
+                                                              or "Tous les plans sont PROUVÉS.\n") + "\n"
+                if comparer and not interrompu else "")
+             + f"## Fichiers en trop\n\n{nombre(len(en_trop))} (absents de tous les plans, non supprimés)"
+             + (f" — {trop_incomplet}" if trop_incomplet else "") + "\n\n"
+             + _liste("En trop", [f"`{_md(r)}`" for r in en_trop]))
+    chemin = _ecrire_exclusif(sortie, f"verification_ensemble_{horo}", ".md", texte)
+    afficher(f"ENSEMBLE : {final}")
+    afficher(f"Rapport d'ensemble : {chemin}")
+    if interrompu:
+        return 130
+    if comparer:
+        return 0 if final.startswith("PROUVÉE") else 2
+    return 0 if statut.startswith("COMPLET") else 2
+
+
+def _statut_ensemble(statuts: dict, ia, interrompu: bool) -> str:
+    if interrompu:
+        return "INTERROMPUE"
+    pire = len(ORDRE_GRAVITE) - 1
+    for p in ia.plans:
+        st = statuts.get(p[1])
+        if st is None or st == "NON COPIÉ":
+            pire = min(pire, ORDRE_GRAVITE.index("INCOMPLÈTE"))
+        else:
+            pire = min(pire, ORDRE_GRAVITE.index(st) if st in ORDRE_GRAVITE else 0)
+    return ORDRE_GRAVITE[pire]
+
+
 def _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_dest, tol,
-                          apres_ejection, comparer, sortie, afficher) -> int:
+                          apres_ejection, comparer, sortie, afficher, en_trop_par_appelant=False,
+                          comparer_etat=None, comparer_verrou=None) -> int:
+    """Vérifie un plan. `en_trop_par_appelant` : destination d'assemblage, les fichiers en trop
+    sont cherchés une seule fois par l'appelant (avec les cibles de tous les plans)."""
     journal = Journal(os.path.join(etat, JOURNAL), info.sha256, info.n_lignes)
     horo = _horodatage()
     ok = 0
@@ -1797,7 +2188,8 @@ def _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_de
         journal.ouvrir()
         with AntiVeille():
             for e in iterer_copier(plan_local):
-                cles.add(plan.cle(e.cible))
+                if not en_trop_par_appelant:
+                    cles.add(plan.cle(e.cible))
                 if journal.etat(e.n) not in COPIES:
                     if _cle_rel(e.rel) in excs:
                         exc_ut.append(e)
@@ -1875,12 +2267,13 @@ def _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_de
                     derniere = horloge()
                     journal_cmd.progression(afficher, f"  vérifiés : {nombre(ok + len(faux))} / "
                                             f"{nombre(info.n_copier)} — {taille_lisible(octets)}")
-            try:
-                for r in _parcourir_fichiers(dest, DOSSIER_ETAT):
-                    if plan.cle(r) not in cles:
-                        en_trop.append(r)
-            except OSError as ex:
-                trop_incomplet = f"liste des fichiers en trop incomplète : {ex}"
+            if not en_trop_par_appelant:
+                try:
+                    for r in _parcourir_fichiers(dest, DOSSIER_ETAT):
+                        if plan.cle(r) not in cles:
+                            en_trop.append(r)
+                except OSError as ex:
+                    trop_incomplet = f"liste des fichiers en trop incomplète : {ex}"
     except KeyboardInterrupt:
         interrompu = True
     except ArretDestination as ex:
@@ -1916,7 +2309,7 @@ def _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_de
     marqueur["derniere_verification"] = verif
 
     try:
-        ecrire_marqueur(dest, marqueur)       # la vérification est acquise, quoi qu'il arrive ensuite
+        ecrire_marqueur(dest, marqueur, etat=etat)   # la vérification est acquise, quoi qu'il arrive
     except OSError as ex:
         arret = arret or f"marqueur non écrit : {ex}"
     texte_comparaison = ""
@@ -1925,7 +2318,9 @@ def _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_de
     if comparer and not interrompu and not arret:
         try:
             r, texte_comparaison, statut_final = _comparer(dest, marqueur, info, journal, comparer,
-                                                          statut, afficher)
+                                                          statut, afficher, etat=etat,
+                                                          etat_autre=comparer_etat,
+                                                          verrou_autre=comparer_verrou)
         except KeyboardInterrupt:
             comparaison_interrompue = True
             statut_final = "COMPARAISON INTERROMPUE"
@@ -1937,7 +2332,7 @@ def _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_de
             marqueur["derniere_comparaison"] = {"date": verif["date"], "statut": statut_final,
                                                 "autre": os.path.abspath(comparer)}
             try:
-                ecrire_marqueur(dest, marqueur)
+                ecrire_marqueur(dest, marqueur, etat=etat)
             except OSError as ex:
                 arret = arret or f"marqueur non écrit : {ex}"
     if faux or absentes or manquants or en_trop or dates:
@@ -1955,6 +2350,8 @@ def _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_de
              + (f" — {arret}" if arret else "") + "\n\n"
              f"*copie.py v{VERSION} — {_dt.datetime.now():%d/%m/%Y %H:%M}, durée {int(duree)} s.*\n\n"
              f"- Destination : `{_md(dest)}`\n" + _bloc_volume("Volume", ident_dest)
+             + (f"- Plan de l'assemblage `{marqueur.get('assemblage', '')[:16]}…` : les fichiers en "
+                "trop sont cherchés dans le rapport d'ensemble\n" if en_trop_par_appelant else "")
              + f"- Plan : sha256 `{info.sha256[:16]}…`, {info.statut}\n"
              f"- Disque éjecté puis rebranché avant la vérification : **{'oui' if apres_ejection else 'NON'}**"
              + ("" if apres_ejection else " (le PC a pu relire sa mémoire et non le disque)") + "\n\n"
@@ -1990,19 +2387,23 @@ def _verifier_sous_verrou(dest, etat, plan_local, marqueur, info, excs, ident_de
     return 0 if statut.startswith("COMPLET") else 2
 
 
-def _comparer(dest, marqueur, info, journal, autre, statut, afficher) -> tuple[bool, str, str]:
+def _comparer(dest, marqueur, info, journal, autre, statut, afficher, etat=None, etat_autre=None,
+              verrou_autre=None) -> tuple[bool, str, str]:
     """PROUVÉE : deux destinations copiées chacune depuis la source, vérifiées après éjection,
     même empreinte pour chaque fichier, et l'autre destination encore là (nom exact, taille, date)."""
     autre = normaliser_racine(autre)
     raisons = []
-    m2 = lire_marqueur(autre)
+    etat = etat or dossier_etat(dest)
+    etat_autre = etat_autre or dossier_etat(autre)
+    m2 = lire_marqueur(autre, etat=etat_autre) if os.path.isdir(etat_autre) else None
     if m2 is None:
         t = f"\n## Comparaison\n\n**NON PROUVÉE** : `{_md(autre)}` n'est pas une destination de copie.py.\n"
         return False, t, "NON PROUVÉE"
     discordants, disparues = [], []
     v2 = {}
     try:
-        verrou2 = Verrou.prendre(os.path.join(dossier_etat(autre), VERROU))
+        verrou2 = (None if verrou_autre is TENU
+                   else Verrou.prendre(verrou_autre or os.path.join(etat_autre, VERROU)))
     except Refus as ex:
         t = f"\n## Comparaison\n\n**NON PROUVÉE** : {_md(str(ex))}\n"
         return False, t, "NON PROUVÉE"
@@ -2018,7 +2419,7 @@ def _comparer(dest, marqueur, info, journal, autre, statut, afficher) -> tuple[b
         if m2.get("source", {}).get("serie") != marqueur.get("source", {}).get("serie"):
             raisons.append("les deux destinations ne viennent pas du même disque source")
         v2 = m2.get("derniere_verification") or {}
-        j2_chemin = os.path.join(dossier_etat(autre), JOURNAL)
+        j2_chemin = os.path.join(etat_autre, JOURNAL)
         if not str(v2.get("statut", "")).startswith("COMPLET"):
             raisons.append("l'autre destination n'a pas de vérification COMPLÈTE après éjection")
         elif not os.path.exists(j2_chemin) or v2.get("journal_octets") != os.path.getsize(j2_chemin):
@@ -2031,7 +2432,7 @@ def _comparer(dest, marqueur, info, journal, autre, statut, afficher) -> tuple[b
             tol2 = tolerance_date(m2.get("destination", {}).get("fs", ""))
             noms = Noms()
             afficher("  comparaison : contrôle de la présence de chaque fichier de l'autre destination…")
-            for e in iterer_copier(os.path.join(dossier_etat(dest), PLAN_COPIE)):
+            for e in iterer_copier(os.path.join(etat, PLAN_COPIE)):
                 a, b = journal.etat(e.n), j2.etat(e.n)
                 if (a in COPIES) != (b in COPIES):
                     discordants.append(e)
@@ -2057,7 +2458,8 @@ def _comparer(dest, marqueur, info, journal, autre, statut, afficher) -> tuple[b
                 raisons.append(f"{len(disparues)} fichiers de l'autre destination ont disparu ou changé "
                                "depuis sa vérification")
     finally:
-        verrou2.liberer()
+        if verrou2 is not None:
+            verrou2.liberer()
     reserves = (not raisons) and ("RÉSERVES" in statut or "RÉSERVES" in str(v2.get("statut", ""))
                                   or bool(marqueur.get("exceptions")) or bool(m2.get("exceptions")))
     final = ("PROUVÉE AVEC RÉSERVES" if reserves else "PROUVÉE") if not raisons else "NON PROUVÉE"
@@ -2118,10 +2520,18 @@ def assistant_etape(etape: int, entree=input, afficher=print) -> int:
         d = entree("Destination envisagée (pour le calcul de place) [aucune] : ").strip().strip('"')
         if d:
             argv.append(d)
+            a = entree("Fichier d'assemblage (plusieurs disques, une destination) [aucun] : "
+                       ).strip().strip('"')
+            if a:
+                argv += ["--assemblage", a]
     elif choix == "2":
         argv = ["copier", entree("Plan (fichier CSV) : ").strip().strip('"'),
                 entree("Disque source (ex. D:\\) : ").strip().strip('"'),
                 entree("Dossier de destination (ex. G:\\Sauvegarde rangée) : ").strip().strip('"')]
+        a = entree("Fichier d'assemblage (plusieurs disques, une destination) [aucun] : "
+                   ).strip().strip('"')
+        if a:
+            argv += ["--assemblage", a]
         x = entree("Fichier d'exceptions [aucun] : ").strip().strip('"')
         if x:
             argv += ["--exceptions", x]
@@ -2165,6 +2575,7 @@ def main(argv=None, entree=input) -> int:
     pc.add_argument("destination", nargs="?")
     pc.add_argument("--sortie", default=_sortie_defaut())
     pc.add_argument("--exceptions")
+    pc.add_argument("--assemblage", help="assemblage (assembler.py) : place comptée pour tous ses plans")
     pk = sp.add_parser("copier", help="copie vers la destination")
     pk.add_argument("plan")
     pk.add_argument("source")
@@ -2172,6 +2583,7 @@ def main(argv=None, entree=input) -> int:
     pk.add_argument("--sortie", default=_sortie_defaut())
     pk.add_argument("--exceptions")
     pk.add_argument("--joindre", nargs="*", default=[])
+    pk.add_argument("--assemblage", help="assemblage (assembler.py) : plusieurs plans, une destination")
     pk.add_argument("--accepter-source-inscriptible", action="store_true",
                     help="essais seulement : accepte une source qui n'est pas en lecture seule")
     pv = sp.add_parser("verifier", help="relit chaque copie et la compare à l'original")
@@ -2187,11 +2599,12 @@ def main(argv=None, entree=input) -> int:
     try:
         if a.commande == "controler":
             return controler(a.plan, a.source, a.destination, os.path.abspath(a.sortie),
-                             exceptions=a.exceptions)
+                             exceptions=a.exceptions, assemblage=a.assemblage)
         if a.commande == "copier":
             return copier(a.plan, a.source, a.destination, os.path.abspath(a.sortie),
                           exceptions=a.exceptions, joindre=a.joindre,
-                          accepter_source_inscriptible=a.accepter_source_inscriptible, entree=entree)
+                          accepter_source_inscriptible=a.accepter_source_inscriptible, entree=entree,
+                          assemblage=a.assemblage)
         return verifier(a.destination, os.path.abspath(a.sortie), apres_ejection=a.apres_ejection,
                         comparer=a.comparer, exceptions=a.exceptions)
     except Refus as e:

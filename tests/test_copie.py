@@ -139,7 +139,7 @@ def test_plan_14_identite_dans_la_ligne_de_controle(env):
     assert ident["serie"] == "AAAA0001" and ident["fs"] == "NTFS" and ident["sep"] == os.sep
     assert ident["dans_volume"] == "."
     assert f"scan.py {scan.VERSION} ; plan.py {plan.VERSION}" in fin[7]
-    assert plan.VERSION == "1.5" and scan.VERSION == "2.3"
+    assert plan.VERSION == "1.6" and scan.VERSION == "2.4"
     md = cs[:-4] + ".md"
     assert "Disque : série AAAA0001, NTFS" in open(md, encoding="utf-8").read()
 
@@ -699,7 +699,7 @@ def test_menu_et_commandes(env, monkeypatch):
     reponses = iter(["4", cs, env.src, ""])
     monkeypatch.setattr(copie, "_sortie_defaut", lambda: env.out)
     assert trisauvegardes.main([], entree=lambda q: next(reponses)) == 0
-    reponses = iter(["5", cs, env.src, env.G, "", "", "COPIER"])
+    reponses = iter(["5", cs, env.src, env.G, "", "", "", "COPIER"])
     assert trisauvegardes.main([], entree=lambda q: next(reponses)) == 2
     reponses = iter(["6", env.G, "o", ""])
     assert trisauvegardes.main([], entree=lambda q: next(reponses)) == 0
@@ -953,7 +953,7 @@ def test_interruption_avant_puis_pendant_le_marqueur(env, monkeypatch):
     photo_arbre(env.src)
     cs = faire_plan(env)
     vrai = copie.ecrire_marqueur
-    monkeypatch.setattr(copie, "ecrire_marqueur", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt))
+    monkeypatch.setattr(copie, "ecrire_marqueur", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt))
     with pytest.raises(KeyboardInterrupt):
         lancer_copie(env, cs, env.G)
     monkeypatch.setattr(copie, "ecrire_marqueur", vrai)
@@ -1167,7 +1167,7 @@ def test_comparaison_interrompue_garde_la_verification(env, monkeypatch):
     photo_arbre(env.src)
     cs = faire_plan(env)
     _deux_copies_verifiees(env, cs)
-    monkeypatch.setattr(copie, "_comparer", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt))
+    monkeypatch.setattr(copie, "_comparer", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt))
     assert lancer_verif(env, env.H, apres_ejection=True, comparer=env.G) == 130
     assert copie.lire_marqueur(env.H)["derniere_verification"]["statut"] == "COMPLET"
 

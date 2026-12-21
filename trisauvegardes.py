@@ -8,15 +8,17 @@
     python trisauvegardes.py copier …      # = python copie.py copier …
     python trisauvegardes.py verifier …    # = python copie.py verifier …
     python trisauvegardes.py comparer …    # = python comparer.py …
+    python trisauvegardes.py assembler …   # = python assembler.py …
 
 Le scan, le plan et le contrôle sont en lecture seule sur le disque analysé. La copie ne lit que
 la source et n'écrit que dans la destination. La comparaison ne lit aucun disque : seulement deux
-inventaires écrits par le scan.
+inventaires écrits par le scan. L'assemblage ne lit aucun disque : seulement les plans.
 """
 from __future__ import annotations
 
 import sys
 
+import assembler
 import comparer
 import copie
 import journal_cmd
@@ -34,6 +36,8 @@ ETAPES = {
     "6": ("verifier", "Vérifier une copie, et la comparer à une autre",
           lambda reste, entree=input: copie.main(["verifier", *reste], entree=entree)),
     "7": ("comparer", "Comparer deux disques (à partir de leurs inventaires)", comparer.main),
+    "8": ("assembler", "Assembler les plans de plusieurs disques (une seule destination)",
+          assembler.main),
 }
 PAR_NOM = {nom: f for nom, _, f in ETAPES.values() if f is not None}
 

@@ -1,4 +1,4 @@
-"""Tests de scan.py 2.3 (cycle 5a) : inventaire de tous les fichiers, conteneurs par nom,
+"""Tests de scan.py 2.3 et 2.4 (cycles 5a et 5b) : inventaire de tous les fichiers, conteneurs par nom,
 jeux installés, colonne « Incomplet »."""
 import builtins
 import csv
@@ -68,7 +68,7 @@ def test_inventaire_complet(disque, sortie):
     assert fin[:2] == [scan.LIGNE_FIN_INVENTAIRE, "FIN"]
     assert fin[2:4] == ["5", str(100 + 7 + 9 + 3)]
     info = json.loads(fin[4])
-    assert info["format"] == 1 and info["scan"] == "2.3" and info["racine"] == str(disque)
+    assert info["format"] == 1 and info["scan"] == "2.4" and info["racine"] == str(disque)
     assert "serie" in info["identite"]
     assert fin[5] == "COMPLET"
     assert restes_temporaires(sortie) == []
@@ -119,7 +119,7 @@ def test_scanner_sans_brut_inchange(disque):
 
 def test_rapport_porte_la_version(disque):
     fichier(disque / "a.txt")
-    assert "scan.py v2.3" in scan.rendre_rapport(scan.scanner(str(disque)), 2)
+    assert "scan.py v2.4" in scan.rendre_rapport(scan.scanner(str(disque)), 2)
 
 
 # ================================================================ inventaire : erreurs
@@ -356,15 +356,16 @@ def _etiquette(res, *morceaux):
 
 @pytest.mark.parametrize("nom", ["SteamLibrary", "steamapps", "Battle.net", "Riot Games",
                                  "League of Legends", "GalaxyClient", "Total_War_Arena", "osu!",
-                                 "Ubisoft Game Launcher", "EDLaunch"])
-def test_jeux_a_confirmer(disque, nom):
+                                 "Ubisoft Game Launcher", "EDLaunch", "Paradox Interactive"])
+def test_jeux_retires_surs(disque, nom):
+    """scan 2.4 : les jeux retirés (décisions du 18-19/11 et du 21/12) sont régénérables « sûrs »."""
     fichier(disque / "Trié" / "Jeux" / nom / "jeu" / "data.pak", 50)
     res = scan.scanner(str(disque))
-    assert _etiquette(res, "Trié", "Jeux", nom) == (scan.R_JEUX, scan.A_CONFIRMER)
-    assert _etiquette(res, "Trié", "Jeux", nom, "jeu") == (scan.R_JEUX, scan.A_CONFIRMER)
+    assert _etiquette(res, "Trié", "Jeux", nom) == (scan.R_JEUX, scan.SUR)
+    assert _etiquette(res, "Trié", "Jeux", nom, "jeu") == (scan.R_JEUX, scan.SUR)
     assert _etiquette(res, "Trié", "Jeux") == (None, None)
     postes = {p.categorie: p for p in scan.bilan_regenerable(res)}
-    assert postes[scan.R_JEUX].volume == 50 and postes[scan.R_JEUX].niveau == scan.A_CONFIRMER
+    assert postes[scan.R_JEUX].volume == 50 and postes[scan.R_JEUX].niveau == scan.SUR
     assert "Jeux installés" in scan.rendre_rapport(res, 3)
 
 
@@ -375,17 +376,19 @@ def test_steam_et_frontier_exigent_leur_sous_dossier(disque):
     fichier(disque / "D" / "Frontier" / "Elite Dangerous Odyssey" / "x.pak")
     fichier(disque / "E" / "Frontier" / "rapport.doc")
     res = scan.scanner(str(disque))
-    assert _etiquette(res, "A", "Steam")[0] == scan.R_JEUX
+    assert _etiquette(res, "A", "Steam") == (scan.R_JEUX, scan.SUR)
     assert _etiquette(res, "B", "Steam") == (None, None)
-    assert _etiquette(res, "C", "Frontier")[0] == scan.R_JEUX
-    assert _etiquette(res, "D", "Frontier")[0] == scan.R_JEUX
+    assert _etiquette(res, "C", "Frontier") == (scan.R_JEUX, scan.SUR)
+    assert _etiquette(res, "D", "Frontier") == (scan.R_JEUX, scan.SUR)
     assert _etiquette(res, "E", "Frontier") == (None, None)
 
 
 @pytest.mark.parametrize("nom", ["jeuGameJam2017", "Jeux GameCube", "cdimages", "PlayStation",
                                  "Pokémon Gemme", "Pokemon prism", "BeebEm", "PeterPan",
                                  "Jurassic Park Operation Genesis", "GarryTopper",
-                                 "Paradox Interactive", "Jeux", "Steam Screenshots"])
+                                 "Lichdom - Battlemage", "THQ", "Dawn of War - Soulstorm",
+                                 "Infestation Survivor Stories", "Paradox", "Paradox Interactive 2",
+                                 "Jeux", "Steam Screenshots"])
 def test_jeux_gardes_jamais_etiquetes(disque, nom):
     fichier(disque / "Trié" / "Jeux" / nom / "sauvegarde.sav")
     res = scan.scanner(str(disque))
@@ -401,11 +404,47 @@ def test_jeu_dans_une_copie_systeme_reste_sur(disque):
     assert _etiquette(res, "PC", "Program Files (x86)", "Steam", "steamapps") == (scan.R_SYSTEME, scan.SUR)
 
 
-def test_cache_sous_un_jeu_peut_devenir_sur(disque):
+def test_cache_sous_un_jeu_reste_sur(disque):
     fichier(disque / "AppData" / "Local" / "Battle.net" / "Cache" / "a.bin")
     res = scan.scanner(str(disque))
-    assert _etiquette(res, "AppData", "Local", "Battle.net") == (scan.R_JEUX, scan.A_CONFIRMER)
-    assert _etiquette(res, "AppData", "Local", "Battle.net", "Cache") == (scan.R_CACHE_APPLI, scan.SUR)
+    assert _etiquette(res, "AppData", "Local", "Battle.net") == (scan.R_JEUX, scan.SUR)
+    assert _etiquette(res, "AppData", "Local", "Battle.net", "Cache") == (scan.R_JEUX, scan.SUR)
+
+
+@pytest.mark.parametrize("donnees", ["userdata", "Screenshots", "screenshot", "Replays", "Saves",
+                                     "save", "SaveGames", "Save Games", "Saved Games"])
+def test_donnees_de_joueur_sous_un_jeu_restent_copiees(disque, donnees):
+    """Sauvegardes, captures et replays ne se réinstallent pas : île « à confirmer » sous le jeu."""
+    fichier(disque / "Trié" / "Jeux" / "Steam" / "steamapps" / "common" / "x.pak", 10)
+    fichier(disque / "Trié" / "Jeux" / "Steam" / donnees / "123" / "partie.sav", 7)
+    fichier(disque / "Trié" / "Jeux" / "osu!" / "Songs" / "a.osz", 5)
+    fichier(disque / "Trié" / "Jeux" / "osu!" / donnees / "x.osr", 3)
+    res = scan.scanner(str(disque))
+    assert _etiquette(res, "Trié", "Jeux", "Steam") == (scan.R_JEUX, scan.SUR)
+    assert _etiquette(res, "Trié", "Jeux", "Steam", donnees) == (scan.R_JEUX_DONNEES, scan.A_CONFIRMER)
+    assert _etiquette(res, "Trié", "Jeux", "Steam", donnees, "123") == (scan.R_JEUX_DONNEES, scan.A_CONFIRMER)
+    assert _etiquette(res, "Trié", "Jeux", "osu!", donnees) == (scan.R_JEUX_DONNEES, scan.A_CONFIRMER)
+    assert _etiquette(res, "Trié", "Jeux", "osu!", "Songs") == (scan.R_JEUX, scan.SUR)
+    postes = {p.categorie: p for p in scan.bilan_regenerable(res)}
+    assert (postes[scan.R_JEUX].volume, postes[scan.R_JEUX_DONNEES].volume) == (15, 10)
+
+
+def test_donnees_de_joueur_hors_jeu_ou_sous_autre_regenerable(disque):
+    """L'île n'existe que sous un jeu retiré : ni sous un autre « sûr », ni hors régénérable."""
+    fichier(disque / "Projet" / "package.json")
+    fichier(disque / "Projet" / "node_modules" / "lib" / "screenshots" / "a.png")
+    fichier(disque / "Perso" / "Screenshots" / "b.png")
+    res = scan.scanner(str(disque))
+    assert _etiquette(res, "Projet", "node_modules", "lib", "screenshots") == (scan.R_NODE, scan.SUR)
+    assert _etiquette(res, "Perso", "Screenshots") == (None, None)
+
+
+def test_cache_sous_des_donnees_de_joueur_peut_devenir_sur(disque):
+    fichier(disque / "AppData" / "Local" / "Battle.net" / "Saves" / "GPUCache" / "c.bin")
+    fichier(disque / "AppData" / "Local" / "Battle.net" / "Saves" / "p.sav")
+    res = scan.scanner(str(disque))
+    assert _etiquette(res, "AppData", "Local", "Battle.net", "Saves") == (scan.R_JEUX_DONNEES, scan.A_CONFIRMER)
+    assert _etiquette(res, "AppData", "Local", "Battle.net", "Saves", "GPUCache") == (scan.R_CACHE_APPLI, scan.SUR)
 
 
 # ================================================================ colonne « Incomplet »
@@ -499,3 +538,14 @@ def test_fichier_brut_ferme_tout(tmp_path):
     assert chemin2 != chemin and os.path.getsize(chemin) == 0
     with pytest.raises(FileExistsError):
         scan._FichierBrut(chemin)
+
+
+@pytest.mark.parametrize("garde", ["Lichdom - Battlemage", "Jurassic Park Operation Genesis", "PeterPan"])
+def test_jeu_garde_sous_un_jeu_retire_reste_copie(disque, garde):
+    """Relecture hostile du cycle 5b : un jeu gardé installé sous SteamLibrary reste copié."""
+    fichier(disque / "Trié" / "Jeux" / "SteamLibrary" / "steamapps" / "common" / garde / "jeu.pak", 9)
+    fichier(disque / "Trié" / "Jeux" / "SteamLibrary" / "steamapps" / "common" / "Autre" / "x.pak", 4)
+    res = scan.scanner(str(disque))
+    base = ("Trié", "Jeux", "SteamLibrary", "steamapps", "common")
+    assert _etiquette(res, *base, garde) == (None, None)
+    assert _etiquette(res, *base, "Autre") == (scan.R_JEUX, scan.SUR)

@@ -26,7 +26,7 @@ def test_retirer_prefixe_nominal(tmp_path):
     src.write_bytes(("\ufeff" + REGLES).encode("utf-8"))
     assert rpr.retirer(str(src), "Sauvegardes", str(cible)) == 0
     regles = plan.lire_fichier_regles(str(cible))
-    assert [(s, d) for _, s, d in regles] == [("PC A\\Docs", "Perso\\Docs"), ("PC B", "Travail\\B")]
+    assert [(s, d) for _, s, d, _ in regles] == [("PC A\\Docs", "Perso\\Docs"), ("PC B", "Travail\\B")]
     assert cible.read_bytes().startswith(b"\xef\xbb\xbf")
     assert "une remarque" in cible.read_text(encoding="utf-8-sig")
 

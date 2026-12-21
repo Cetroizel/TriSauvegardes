@@ -384,7 +384,7 @@ def test_tolerance_excel(disque, sortie, tmp_path):
                    "y;#S\\c;;;;\r\n"
                    "z;S\\c\r\n").encode("utf-8"))
     actives = plan.lire_fichier_regles(str(p))
-    assert actives == [(3, "S\\a b", "Perso\\A; B")]
+    assert actives == [(3, "S\\a b", "Perso\\A; B", False)]
     res = scan.scanner(str(disque))
     with pytest.raises(plan.ErreurRegles):   # « ? » est interdit sous Windows
         plan.resoudre_regles(res, [(3, "S\\a b", "Perso\\A?")])
