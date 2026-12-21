@@ -3,7 +3,9 @@
 Les volumes sont simulés : `identite_volume` est remplacée par une fonction qui attribue un numéro
 de série selon le dossier (src = disque source, G et H = deux disques de destination).
 """
+import builtins
 import csv
+import errno
 import hashlib
 import json
 import os
@@ -1861,3 +1863,220 @@ def test_progression_pendant_un_gros_fichier(env, monkeypatch):
     assert lancer_copie(env, cs, env.G, afficher=lignes.append) == 2
     assert any("fichier en cours" in l for l in lignes)
     assert any("fichiers/s" in l for l in lignes)
+
+
+# ================================================================ performance : opérations retirées, chrono
+
+def test_temps_par_etape_dans_le_rapport(env):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    lancer_copie(env, cs, env.G)
+    texte = _dernier(env, "copie_")
+    assert "## Temps par étape" in texte and "| renommage |" in texte and "ms par fichier" in texte
+
+
+def test_dossier_de_destination_disparu_en_route_recree(env, monkeypatch):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    vrai = copie.renommer_sans_ecraser
+    etat = {"fait": False}
+
+    def supprime_le_dossier(t, f):
+        if not etat["fait"] and os.sep + "lot" + os.sep in f:
+            etat["fait"] = True
+            shutil.rmtree(os.path.dirname(f))
+        return vrai(t, f)
+    monkeypatch.setattr(copie, "renommer_sans_ecraser", supprime_le_dossier)
+    vrai_md = os.makedirs
+    lot = []
+
+    def compte(p, *a, **k):
+        if os.path.basename(os.path.normpath(p)) == "lot":
+            lot.append(p)
+        return vrai_md(p, *a, **k)
+    monkeypatch.setattr(copie.os, "makedirs", compte)
+    assert lancer_copie(env, cs, env.G) == 2
+    assert "COPIE TERMINÉE" in _dernier(env, "copie_")
+    assert len(lot) == 2          # création, puis une seule recréation : remis en cache ensuite
+    monkeypatch.setattr(copie.os, "makedirs", vrai_md)
+    monkeypatch.setattr(copie, "renommer_sans_ecraser", vrai)
+    # les copies supprimées avec le dossier sont signalées absentes, puis recopiées
+    lancer_verif(env, env.G, apres_ejection=True)
+    lancer_copie(env, cs, env.G)
+    assert lancer_verif(env, env.G, apres_ejection=True) == 0
+
+
+def test_temporaire_inattendu_supprime_puis_reessai(env, monkeypatch):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    vrai = copie.Copieur._copier
+    etat = {"n": 0}
+
+    def plante_un_temporaire(self, e, s, d):
+        etat["n"] += 1
+        if etat["n"] == 3:
+            open(self.temp, "wb").write(b"reste d'un autre passage")
+        return vrai(self, e, s, d)
+    monkeypatch.setattr(copie.Copieur, "_copier", plante_un_temporaire)
+    assert lancer_copie(env, cs, env.G) == 2
+    assert "COPIE TERMINÉE" in _dernier(env, "copie_")
+    monkeypatch.setattr(copie.Copieur, "_copier", vrai)
+    assert lancer_verif(env, env.G, apres_ejection=True) == 0
+
+
+# ================================================================ cycle 4d : cache des dossiers, temporaire, chrono
+
+def test_un_seul_makedirs_par_dossier_de_destination(env, monkeypatch):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    vrai = os.makedirs
+    appels = []
+
+    def espion(p, *a, **k):
+        sans = p[4:] if isinstance(p, str) and p.startswith("\\\\?\\") else p   # préfixe \\?\ (Windows)
+        if os.path.abspath(sans).startswith(os.path.abspath(env.G)):
+            appels.append(os.path.abspath(sans))
+        return vrai(p, *a, **k)
+    monkeypatch.setattr(copie.os, "makedirs", espion)
+    assert lancer_copie(env, cs, env.G) == 2
+    dossiers_cibles = [a for a in appels if copie.DOSSIER_ETAT not in a]
+    assert dossiers_cibles and len(dossiers_cibles) == len(set(dossiers_cibles))
+    assert any(a.endswith("lot") for a in dossiers_cibles)          # 30 fichiers, 1 seul makedirs
+    monkeypatch.setattr(copie.os, "makedirs", vrai)
+    assert lancer_verif(env, env.G, apres_ejection=True) == 0
+
+
+def test_temporaire_supprime_une_seule_fois(env, monkeypatch):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    vrai = copie.Copieur._supprimer_temp
+    compte = {"n": 0}
+
+    def espion(self):
+        compte["n"] += 1
+        return vrai(self)
+    monkeypatch.setattr(copie.Copieur, "_supprimer_temp", espion)
+    assert lancer_copie(env, cs, env.G) == 2
+    assert compte["n"] == 1                       # au démarrage seulement, plus à chaque fichier
+    monkeypatch.setattr(copie.Copieur, "_supprimer_temp", vrai)
+    assert lancer_verif(env, env.G, apres_ejection=True) == 0
+
+
+def test_temporaire_disparu_avant_le_renommage_arret(env, monkeypatch):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    vrai = copie.renommer_sans_ecraser
+    vu = {"cible": None}
+
+    def efface_le_temporaire(t, f):
+        if vu["cible"] is None and copie.DOSSIER_ETAT not in f:
+            vu["cible"] = f
+            os.remove(t)                           # antivirus qui met le temporaire en quarantaine
+        return vrai(t, f)
+    monkeypatch.setattr(copie, "renommer_sans_ecraser", efface_le_temporaire)
+    lancer_copie(env, cs, env.G)
+    assert not os.path.exists(vu["cible"])
+    texte = _dernier(env, "copie_")
+    assert "ARRÊTÉE — destination : renommage vers" in texte
+    monkeypatch.setattr(copie, "renommer_sans_ecraser", vrai)
+    assert lancer_copie(env, cs, env.G) == 2       # la reprise termine
+    assert lancer_verif(env, env.G, apres_ejection=True) == 0
+
+
+def test_dossier_et_temporaire_disparus_arret(env, monkeypatch):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    vrai = copie.renommer_sans_ecraser
+    vu = {"fait": False}
+
+    def efface_tout(t, f):
+        if not vu["fait"] and os.sep + "lot" + os.sep in f:
+            vu["fait"] = os.path.dirname(f)
+            os.remove(t)
+            shutil.rmtree(os.path.dirname(f))
+        return vrai(t, f)
+    monkeypatch.setattr(copie, "renommer_sans_ecraser", efface_tout)
+    lancer_copie(env, cs, env.G)
+    assert vu["fait"] and "ARRÊTÉE — destination : renommage vers" in _dernier(env, "copie_")
+    # temporaire disparu : on s'arrête sans recréer le dossier (pas de dossier vide pour rien)
+    assert not os.path.exists(vu["fait"])
+    monkeypatch.setattr(copie, "renommer_sans_ecraser", vrai)
+    lancer_verif(env, env.G, apres_ejection=True)  # signale les copies perdues avec le dossier
+    assert lancer_copie(env, cs, env.G) == 2
+    assert lancer_verif(env, env.G, apres_ejection=True) == 0
+
+
+def test_fichier_a_la_place_d_un_dossier_en_route_collision_sans_ecrasement(env, monkeypatch):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    vrai = copie.renommer_sans_ecraser
+    vu = {"bouchon": None}
+
+    def bouche_le_dossier(t, f):
+        if vu["bouchon"] is None and os.sep + "lot" + os.sep in f:
+            d = os.path.dirname(f)
+            shutil.rmtree(d)
+            with open(d, "wb") as g:               # un fichier prend la place du dossier
+                g.write(b"bouchon")
+            vu["bouchon"] = d
+        return vrai(t, f)
+    monkeypatch.setattr(copie, "renommer_sans_ecraser", bouche_le_dossier)
+    lancer_copie(env, cs, env.G)
+    with open(vu["bouchon"], "rb") as g:
+        assert g.read() == b"bouchon"              # jamais écrasé
+    texte = _dernier(env, "copie_")
+    assert "un fichier occupe la place d'un dossier de la cible" in texte
+    assert not os.path.exists(os.path.join(env.G, copie.DOSSIER_ETAT, copie.EN_COURS, copie.TEMPORAIRE))
+
+
+def test_chrono_petits_et_gros_et_coherence(env, monkeypatch):
+    photo_arbre(env.src)
+    fichier(os.path.join(env.src, "Sauvegardes", "PC", "Vidéos", "gros.mp4"), os.urandom(copie.SEUIL_GROS + 10))
+    cs = faire_plan(env)
+    vu = {}
+    vrai = copie._section_chrono
+
+    def garde(copieur):
+        vu["c"] = copieur
+        return vrai(copieur)
+    monkeypatch.setattr(copie, "_section_chrono", garde)
+    debut = time.perf_counter()
+    assert lancer_copie(env, cs, env.G) == 2
+    duree = time.perf_counter() - debut
+    c = vu["c"]
+    assert c.n_gros == 1 and c.n_petits == c.b.copies - 1
+    for chrono in (c.chrono_petits, c.chrono_gros):
+        etapes = sum(v for k, v in chrono.items() if k not in ("lecture", "écriture"))
+        assert 0 < etapes <= duree
+        assert chrono["lecture"] + chrono["écriture"] <= chrono["lecture, empreinte, écriture et fermeture"] + 1e-6
+    texte = _dernier(env, "copie_")
+    assert "### Petits fichiers (moins de 1 Mo)" in texte and "### Gros fichiers (1 Mo et plus)" in texte
+
+
+def test_pas_de_section_chrono_quand_rien_n_est_copie(env):
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    assert lancer_copie(env, cs, env.G) == 2
+    assert lancer_copie(env, cs, env.G) == 2       # tout est déjà copié
+    assert "## Temps par étape" not in _dernier(env, "copie_")
+
+
+def test_disque_debranche_detecte_malgre_le_cache(env, monkeypatch):
+    """Avant le cache, le makedirs de chaque fichier révélait un disque débranché ; c'est
+    maintenant la création du temporaire, qui a lieu pour chaque fichier."""
+    photo_arbre(env.src)
+    cs = faire_plan(env)
+    vrai = open
+    compte = {"n": 0}
+
+    def debranche(p, mode="r", *a, **k):
+        if isinstance(p, str) and p.endswith(copie.TEMPORAIRE) and "x" in mode:
+            compte["n"] += 1
+            if compte["n"] == 5:
+                raise OSError(errno.ENODEV if hasattr(errno, "ENODEV") else 19, "périphérique absent")
+        return vrai(p, mode, *a, **k)
+    monkeypatch.setattr(builtins, "open", debranche)
+    lancer_copie(env, cs, env.G)
+    monkeypatch.setattr(builtins, "open", vrai)
+    assert compte["n"] == 5
+    assert "ARRÊTÉE — destination : création du fichier temporaire" in _dernier(env, "copie_")

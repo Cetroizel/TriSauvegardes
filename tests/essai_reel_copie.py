@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Essai réel de copie.py sur des COPIES (cycle 4b) — voir docs/ESSAI_REEL_copie.md.
 
-    python tests/essai_reel_copie.py preparer DOSSIER [--gros]   # fabrique une source de test
+    python tests/essai_reel_copie.py preparer DOSSIER [--gros] [--petits N]   # fabrique une source de test
     python tests/essai_reel_copie.py corrompre DESTINATION       # modifie 1 octet d'une copie
 
 `preparer` refuse un dossier qui existe déjà (rien n'est jamais écrasé). Les fichiers de test
@@ -38,7 +38,7 @@ def _fichier(chemin: str, contenu: bytes, quand: float | None = None) -> str:
     return note
 
 
-def preparer(dossier: str, gros: bool) -> int:
+def preparer(dossier: str, gros: bool, petits: int = 0) -> int:
     dossier = os.path.abspath(dossier)
     if os.path.exists(dossier):
         print(f"Refus : {dossier} existe déjà (rien n'est écrasé). Choisir un dossier neuf.")
@@ -67,6 +67,12 @@ def preparer(dossier: str, gros: bool) -> int:
     if os.name == "nt":
         notes.append("espace finale" + _fichier(os.path.join(s, "Bizarres", "fin espace "), b"x\n"))
         notes.append("point final" + _fichier(os.path.join(s, "Bizarres", "fin point."), b"x\n"))
+    if petits:
+        # Mesure de performance (cycle 4d) : N fichiers de 2 à 20 Ko dans 50 dossiers.
+        for i in range(petits):
+            _fichier(os.path.join(s, "Mesure", f"d{i % 50:02d}", f"petit_{i:05d}.bin"),
+                     os.urandom(2048 + (i * 7919) % 18432))
+        notes.append(f"{petits} petits fichiers de 2 à 20 Ko (mesure de performance)")
     if gros:
         chemin = os.path.join(s, "Vidéos", "gros_5Go.bin")
         os.makedirs(_long(os.path.dirname(chemin)), exist_ok=True)
@@ -108,7 +114,17 @@ def corrompre(dest: str) -> int:
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) >= 2 and argv[0] == "preparer":
-        return preparer(argv[1], "--gros" in argv)
+        petits = 0
+        if "--petits" in argv:
+            i = argv.index("--petits")
+            try:
+                petits = int(argv[i + 1])
+            except (IndexError, ValueError):
+                petits = -1
+            if not 1 <= petits <= 100_000:
+                print("--petits attend un nombre entre 1 et 100000.")
+                return 1
+        return preparer(argv[1], "--gros" in argv, petits)
     if len(argv) == 2 and argv[0] == "corrompre":
         return corrompre(argv[1])
     print(__doc__)

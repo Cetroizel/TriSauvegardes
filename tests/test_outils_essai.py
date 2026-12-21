@@ -9,6 +9,7 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(ICI))
 sys.path.insert(0, ICI)
 import comparer_plans_reference as cpr  # noqa: E402
+import essai_reel_copie  # noqa: E402
 import plan  # noqa: E402
 import retirer_prefixe_regles as rpr  # noqa: E402
 import scan  # noqa: E402
@@ -81,3 +82,17 @@ def test_comparer_plans_refuse_un_plan_tronque(tmp_path):
     p.write_text(";".join(plan.ENTETE_CSV) + "\r\n", encoding="utf-8-sig", newline="")
     with pytest.raises(SystemExit, match="tronqué"):
         cpr.lire(str(p))
+
+
+def test_preparer_petits_fichiers(tmp_path, capsys):
+    """Source de mesure du cycle 4d : N petits fichiers de 2 à 20 Ko, répartis dans 50 dossiers."""
+    d = tmp_path / "src"
+    assert essai_reel_copie.main(["preparer", str(d), "--petits", "120"]) == 0
+    petits = list((d / "Sauvegardes" / "PC test" / "Mesure").rglob("petit_*.bin"))
+    assert len(petits) == 120
+    assert all(2048 <= p.stat().st_size <= 2048 + 18432 for p in petits)
+    assert len({p.parent for p in petits}) == 50
+    for mauvais in (["--petits"], ["--petits", "0"], ["--petits", "x"], ["--petits", "100001"]):
+        assert essai_reel_copie.main(["preparer", str(tmp_path / "autre"), *mauvais]) == 1
+    assert not (tmp_path / "autre").exists()
+    assert essai_reel_copie.main(["preparer", str(d), "--petits", "5"]) == 1     # jamais d'écrasement

@@ -39,7 +39,7 @@ import plan
 import scan
 from scan import chemin_long, est_dans, nombre, normaliser_racine, sur, taille_lisible
 
-VERSION = "1.0"
+VERSION = "1.1"
 
 DOSSIER_ETAT = "_TriSauvegardes"
 MARQUEUR = "copie.json"
@@ -66,6 +66,8 @@ FS_ACCEPTES = {"ntfs", "exfat", "refs"}
 # exFAT sous Windows : date de modification arrondie à la seconde paire (mesuré le 16/11/2026).
 TOLERANCE_DATE_NS = {"exfat": 2_000_000_000, "fat": 2_000_000_000, "fat32": 2_000_000_000,
                      "vfat": 2_000_000_000}
+SEUIL_GROS = 1024 * 1024        # chronométrage séparé des petits et des gros fichiers
+
 ERREURS_SOURCE_MAX = 20          # erreurs de lecture d'affilée avant arrêt
 PLACE_MIN = 1024 ** 3            # arrêt s'il reste moins de 1 Go sur la destination
 MARGE_PLACE = 0.01               # + 1 % en plus du calcul bloc par bloc
@@ -1024,6 +1026,12 @@ class Copieur:
         self._copies_tentees = 0
         self.b = Bilan()
         self.suivi = None                  # (début, octets à copier, fichiers à copier)
+        self.chrono_petits: dict = {}      # étape -> secondes cumulées, fichiers < 1 Mo
+        self.chrono_gros: dict = {}        # idem, fichiers de 1 Mo et plus
+        self.chrono = self.chrono_petits
+        self.n_petits = self.n_gros = 0
+        self.dossiers_faits: set = set()   # dossiers de destination déjà créés par cette exécution
+        self.temp_present = True           # inconnu au départ : supprimé au premier fichier
         self.fait = 0
         self.derniere_affichage = 0.0
 
@@ -1183,22 +1191,32 @@ class Copieur:
             if libre < PLACE_MIN + taille:
                 raise ArretDestination("il reste moins de 1 Go sur la destination")
 
+    def _top(self, etape: str, t0: float) -> float:
+        t = time.perf_counter()
+        self.chrono[etape] = self.chrono.get(etape, 0.0) + (t - t0)
+        return t
+
     def _copier(self, e: Enreg, src: str, dst: str) -> None:
+        self.chrono = self.chrono_petits if e.taille < SEUIL_GROS else self.chrono_gros
+        t = time.perf_counter()
         self._verifier_place(e.taille)
         if plan.longueur16(dst) > LONGUEUR_MAX:
             self._echec_collision(e, "chemin de destination trop long")
             return
+        t = self._top("place", t)
         try:
             ok, st, _ = source_conforme(src, e)
         except OSError as ex:
             self._erreur_source(e, ex)
             return
+        t = self._top("contrôle de la source", t)
         if not ok:
             self.journal.ecrire(ECART, e.n, msg="source changée depuis le plan")
             self.b.ecarts.append((e, "source changée depuis le plan"))
             return
         try:
             fi = open(src, "rb")          # la source d'abord : pas de dossier vide créé pour rien
+            t = self._top("ouverture de la source", t)
         except OSError as ex:
             self._erreur_source(e, ex)
             return
@@ -1209,7 +1227,9 @@ class Copieur:
             with fi:
                 parent = os.path.dirname(dst)
                 try:
-                    os.makedirs(parent, exist_ok=True)
+                    if parent not in self.dossiers_faits:
+                        os.makedirs(parent, exist_ok=True)
+                        self.dossiers_faits.add(parent)
                 except (FileExistsError, NotADirectoryError):
                     self._echec_collision(e, "un fichier occupe la place d'un dossier de la cible")
                     return
@@ -1220,35 +1240,55 @@ class Copieur:
                     raise ArretDestination(f"création de {parent} : {ex}") from None
                 except OSError as ex:
                     raise ArretDestination(f"création de {parent} : {ex}") from None
-                self._supprimer_temp()
+                t = self._top("dossiers", t)
+                if self.temp_present:
+                    self._supprimer_temp()
+                    self.temp_present = False
                 try:
-                    fo = open(self.temp, "xb")
+                    try:
+                        fo = open(self.temp, "xb")
+                    except FileExistsError:      # temporaire inattendu : supprimé, puis un essai
+                        self._supprimer_temp()
+                        fo = open(self.temp, "xb")
                 except OSError as ex:
                     raise ArretDestination(f"création du fichier temporaire : {ex}") from None
+                self.temp_present = True
+                t = self._top("création du temporaire", t)
+                t_lu = t_ecrit = 0.0
                 try:
                     with fo:
                         while True:
+                            t1 = time.perf_counter()
                             try:
                                 bloc = fi.read(BLOC)
                             except OSError as ex:
                                 erreur_source = ex
                                 break
+                            t2 = time.perf_counter()
+                            t_lu += t2 - t1
                             if not bloc:
                                 break
                             h.update(bloc)
                             lu += len(bloc)
+                            t3 = time.perf_counter()
                             fo.write(bloc)
+                            t_ecrit += time.perf_counter() - t3
                             if self.suivi and horloge() - self.derniere_affichage >= INTERVALLE_AFFICHAGE:
                                 self.derniere_affichage = horloge()
                                 _progression(self.afficher, self.b, self.fait, self.info, self.suivi[0],
                                              self.suivi[1], self.suivi[2], lu)
                 except OSError as ex:
                     raise ArretDestination(f"écriture : {ex}") from None
+                self.chrono["lecture"] = self.chrono.get("lecture", 0.0) + t_lu
+                self.chrono["écriture"] = self.chrono.get("écriture", 0.0) + t_ecrit
+                t = self._top("lecture, empreinte, écriture et fermeture", t)
         except BaseException:
             self._supprimer_temp_silencieux()
+            self.temp_present = False
             raise
         if erreur_source is not None:
             self._supprimer_temp()
+            self.temp_present = False
             self._erreur_source(e, erreur_source)
             return
         try:
@@ -1256,35 +1296,63 @@ class Copieur:
             change = st2.st_size != st.st_size or st2.st_mtime_ns != st.st_mtime_ns
         except OSError:
             change = True
+        t = self._top("recontrôle de la source", t)
         if change or lu != e.taille:
             self._supprimer_temp()
+            self.temp_present = False
             self.journal.ecrire(ECART, e.n, msg="source modifiée pendant la copie")
             self.b.ecarts.append((e, "source modifiée pendant la copie"))
             return
         msg = ""
         try:
             os.utime(self.temp, ns=(e.mtime, e.mtime))
-            # Le système de fichiers peut borner une date sans erreur (exFAT : 1980-2107).
+            # Le système de fichiers peut borner une date sans erreur (exFAT, FAT : 1980-2107) :
+            # la date posée est toujours relue (vérification, pas prédiction).
             if abs(os.stat(self.temp).st_mtime_ns - e.mtime) > self.tol:
                 msg = MSG_DATE
         except (OSError, OverflowError, ValueError):
             msg = MSG_DATE
+        t = self._top("date", t)
         try:
-            renommer_sans_ecraser(self.temp, dst)
+            try:
+                renommer_sans_ecraser(self.temp, dst)
+            except (FileNotFoundError, NotADirectoryError):
+                # Dossier de destination disparu depuis sa création (cache des dossiers) :
+                # recréé, puis un seul nouvel essai. Temporaire disparu : arrêt (plus bas).
+                parent = os.path.dirname(dst)
+                if not os.path.isfile(self.temp):
+                    raise
+                try:
+                    os.makedirs(parent, exist_ok=True)
+                except (FileExistsError, NotADirectoryError):
+                    self._supprimer_temp()
+                    self.temp_present = False
+                    self._echec_collision(e, "un fichier occupe la place d'un dossier de la cible")
+                    return
+                renommer_sans_ecraser(self.temp, dst)   # le dossier reste en cache
         except FileExistsError:
             self._supprimer_temp()
+            self.temp_present = False
             self._echec_collision(e, "le nom est déjà pris dans la destination (casse ou nom court)")
             return
         except OSError as ex:
             self._supprimer_temp_silencieux()
+            self.temp_present = False
             raise ArretDestination(f"renommage vers {dst} : {ex}") from None
+        self.temp_present = False
+        t = self._top("renommage", t)
         parent, nom = os.path.split(dst)
         self.noms.ajouter(parent, nom)
         self.journal.ecrire(COPIE, e.n, e.taille, e.mtime, _naissance(st), h.digest(), msg)
+        self._top("journal", t)
         if msg:
             self.b.dates_ko.append(e)
         self.b.copies += 1
         self.b.octets += e.taille
+        if e.taille < SEUIL_GROS:
+            self.n_petits += 1
+        else:
+            self.n_gros += 1
 
 
 ELEMENTS_ETAT_VIERGE = {EN_COURS, REJETS, VERROU, MARQUEUR + ".tmp", PLAN_COPIE + ".partiel"}
@@ -1484,6 +1552,7 @@ def copier(plan_csv: str, source: str, dest: str, sortie: str, exceptions: str |
         journal.ouvrir()
         copieur = Copieur(source, dest, ident_src, ident_dest, info_local, journal, excs, afficher)
         copieur._supprimer_temp()
+        copieur.temp_present = False
         fait = 0
         copieur.suivi = (debut, reste[1], reste[0])
         copieur.derniere_affichage = horloge()
@@ -1550,6 +1619,30 @@ def _progression(afficher, b: Bilan, fait: int, info: InfoPlan, debut: float, a_
                             f"({nombre(int(faits / ecoule))} fichiers/s, {taille_lisible(int(debit))}/s{reste})")
 
 
+def _tableau_chrono(titre: str, chrono: dict, n: int) -> str:
+    if not chrono or not n:
+        return ""
+    total = sum(v for k, v in chrono.items() if k not in ("lecture", "écriture"))
+    lignes = [f"### {titre}\n\n",
+              f"{nombre(n)} fichiers, {total:.1f} s au total, soit {1000 * total / n:.1f} ms par fichier "
+              f"({n / total if total else 0:.0f} fichiers/s).\n\n",
+              "| Étape | Total | Par fichier | Part |\n|---|---:|---:|---:|\n"]
+    for k, v in sorted(chrono.items(), key=lambda x: -x[1]):
+        part = f"{100 * v / total:.0f} %" if total and k not in ("lecture", "écriture") else "(inclus)"
+        lignes.append(f"| {k} | {v:.1f} s | {1000 * v / n:.2f} ms | {part} |\n")
+    lignes.append("\n")
+    journal_cmd.consigner(f"Temps par étape, {titre.lower()} ({n} fichiers) : " + " ; ".join(
+        f"{k} {1000 * v / n:.2f} ms" for k, v in sorted(chrono.items(), key=lambda x: -x[1])))
+    return "".join(lignes)
+
+
+def _section_chrono(copieur: Copieur) -> str:
+    """Temps passé par étape (mesure de performance), aussi noté dans le journal."""
+    texte = (_tableau_chrono("Petits fichiers (moins de 1 Mo)", copieur.chrono_petits, copieur.n_petits)
+             + _tableau_chrono("Gros fichiers (1 Mo et plus)", copieur.chrono_gros, copieur.n_gros))
+    return "## Temps par étape (fichiers copiés cette fois)\n\n" + texte if texte else ""
+
+
 def _rapport_copie(info, copieur: Copieur, ident_src, ident_dest, dest, sortie, afficher, excs) -> int:
     b = copieur.b
     j = copieur.journal
@@ -1612,6 +1705,7 @@ def _rapport_copie(info, copieur: Copieur, ident_src, ident_dest, dest, sortie, 
                       [f"`{_md(e.rel)}`" for e in echoues + b.exceptions])
              + _liste("Copiés sans leur date d'origine", [f"`{_md(e.rel)}`" for e in b.dates_ko])
              + _liste("Exceptions sans effet", [f"`{_md(x)}`" for x in sans_effet])
+             + _section_chrono(copieur)
              + _section_non_copie(info))
     chemin = _ecrire_exclusif(sortie, f"copie_{horo}", ".md", texte)
     afficher("")
