@@ -21,3 +21,5 @@
 __pycache__/
 rapports/
 journaux/
+# Notes personnelles (rangement réel, termes interdits) : jamais versionnées, même si la liste blanche change.
+perso/

@@ -1,6 +1,6 @@
 # Plan — cycle 4a : règles de rangement et rapport de couverture (lecture seule)
 
-*15 novembre 2026. Il met en œuvre le dispositif simplifié de `RANGEMENT_CIBLE.md` v5. Rien n'est copié : ce cycle ne change que la colonne « Cible » du plan.*
+*15 novembre 2026. Il met en œuvre le dispositif simplifié du rangement cible v5 (note locale, non versionnée). Rien n'est copié : ce cycle ne change que la colonne « Cible » du plan.*
 
 ## Règle d'or
 - Lecture seule stricte sur le disque analysé, comme les cycles précédents.
@@ -11,7 +11,7 @@
 1. **`plan.py --regles FICHIER`** : applique un fichier de règles.
 2. **`plan.py --squelette`** : écrit un squelette de règles à partir des dossiers réels. Seul le passage 1 est fait ; aucun plan n'est produit.
 3. L'assistant du point d'entrée unique propose les deux.
-4. Le **fichier de règles du disque D:**, prérempli d'après le tableau de `RANGEMENT_CIBLE.md` v5. Il est déposé dans le dossier de travail et non versionné, comme les rapports.
+4. Le **fichier de règles du disque D:**, prérempli d'après le tableau du rangement cible v5 (note locale). Il est déposé dans le dossier de travail et non versionné, comme les rapports.
 5. Tests, LISEZMOI, relectures.
 
 ## Format du fichier de règles
