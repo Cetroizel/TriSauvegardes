@@ -439,12 +439,26 @@ def test_destination_debranchee_pendant_la_verification_d_ensemble(base, monkeyp
     copier(env, p2, env.S2, env.G, a)
     vrai = copie._verifier_sous_verrou
     debranche = os.path.join(str(env.tmp), "G_debranche")
+    etat = {"debranche": False}
 
     def puis_debrancher(*args, **kw):
         code = vrai(*args, **kw)
-        os.rename(os.path.join(str(env.tmp), "G"), debranche)
+        etat["debranche"] = True
+        # Sous Windows, le dossier ne se renomme pas tant que le verrou y est ouvert : le
+        # débranchement y est seulement simulé par les deux fonctions ci-dessous.
+        if os.name != "nt":
+            os.rename(os.path.join(str(env.tmp), "G"), debranche)
         return code
+
+    def hors_ligne(vraie):
+        def f(dest, *a, **k):
+            if etat["debranche"] and os.path.abspath(dest) == os.path.abspath(env.G):
+                raise OSError(19, "périphérique débranché (simulé)")
+            return vraie(dest, *a, **k)
+        return f
     monkeypatch.setattr(copie, "_verifier_sous_verrou", puis_debrancher)
+    monkeypatch.setattr(copie, "lire_marqueur", hors_ligne(copie.lire_marqueur))
+    monkeypatch.setattr(copie, "ecrire_marqueur", hors_ligne(copie.ecrire_marqueur))
     code = verifier(env, env.G, apres_ejection=True)
     assert code != 0
     md = sorted(glob.glob(os.path.join(env.out, "verification_ensemble_*.md")))[-1]
